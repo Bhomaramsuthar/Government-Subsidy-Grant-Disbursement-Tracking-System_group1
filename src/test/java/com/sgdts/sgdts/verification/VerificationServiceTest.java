@@ -375,13 +375,41 @@ class VerificationServiceTest {
     @DisplayName("Get pending tasks lists pending tasks for officer")
     void testGetPendingTasks() {
         PageRequest pageRequest = PageRequest.of(0, 10);
-        when(taskRepository.findByAssignedOfficerIdAndStatus("OFFICER_001", TaskStatus.PENDING, pageRequest))
+        when(taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(List.of(TaskStatus.PENDING, TaskStatus.ESCALATED)))
+                .thenReturn(List.of());
+        when(taskRepository.findByAssignedOfficerIdAndStatusIn("OFFICER_001",
+                List.of(TaskStatus.PENDING, TaskStatus.ESCALATED), pageRequest))
                 .thenReturn(new PageImpl<>(List.of(sampleTask)));
+        when(taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflowId)).thenReturn(List.of(sampleTask));
 
         Page<TaskResponse> page = verificationService.getPendingTasks("OFFICER_001", pageRequest);
 
         assertThat(page.getTotalElements()).isEqualTo(1);
         assertThat(page.getContent().get(0).getId()).isEqualTo(taskId);
+    }
+
+    @Test
+    @DisplayName("Finance queue transfers a pending checker task when the maker already approved an earlier stage")
+    void financeMakerCannotApproveItsOwnEarlierStage() {
+        PageRequest pageable = PageRequest.of(0, 10);
+        VerificationTask makerDecision = VerificationTask.builder().id(UUID.randomUUID()).workflowId(workflowId)
+                .applicationId(appId).stage(VerificationStage.INITIAL_REVIEW).status(TaskStatus.COMPLETED)
+                .assignedOfficerId("OFFICER-FINANCE").decision(Decision.APPROVE).build();
+        VerificationTask financeTask = VerificationTask.builder().id(UUID.randomUUID()).workflowId(workflowId)
+                .applicationId(appId).stage(VerificationStage.FINANCE_REVIEW).status(TaskStatus.PENDING)
+                .assignedOfficerId("OFFICER-FINANCE").build();
+        Page<VerificationTask> primaryQueue = new PageImpl<>(List.of(financeTask));
+        when(taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(List.of(TaskStatus.PENDING, TaskStatus.ESCALATED)))
+                .thenReturn(List.of());
+        when(taskRepository.findByAssignedOfficerIdAndStatusIn("OFFICER-FINANCE", List.of(TaskStatus.PENDING, TaskStatus.ESCALATED), pageable))
+                .thenReturn(primaryQueue, Page.empty(pageable));
+        when(taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflowId)).thenReturn(List.of(makerDecision, financeTask));
+
+        Page<TaskResponse> result = verificationService.getPendingTasks("OFFICER-FINANCE", pageable);
+
+        assertThat(result.getTotalElements()).isZero();
+        assertThat(financeTask.getAssignedOfficerId()).isEqualTo("OFFICER-FINANCE-02");
+        verify(taskRepository).save(financeTask);
     }
 }
 

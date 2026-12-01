@@ -66,7 +66,7 @@ export const verificationApi = {
   getPendingTasks: async (officerId: string, page = 0, size = 20): Promise<PagedResponse<TaskResponse>> => {
     if (isDemoMode()) {
       const filtered = localTasks.filter(
-        (t) => (!t.assignedOfficerId || t.assignedOfficerId === officerId) && t.status === 'PENDING'
+        (t) => (!t.assignedOfficerId || t.assignedOfficerId === officerId) && ['PENDING', 'ESCALATED'].includes(t.status)
       )
       return {
         content: filtered.slice(page * size, (page + 1) * size),
@@ -81,6 +81,16 @@ export const verificationApi = {
       '/api/v1/verification/tasks',
       { params: { officerId, page, size } }
     )
+    return res.data.data
+  },
+
+  getHistory: async (officerId: string, page = 0, size = 100): Promise<PagedResponse<TaskResponse>> => {
+    if (isDemoMode()) {
+      const sorted = localTasks.filter(t => t.assignedOfficerId === officerId).sort((a, b) => (b.completedAt || b.createdAt).localeCompare(a.completedAt || a.createdAt))
+      return { content: sorted.slice(page * size, (page + 1) * size), page, size,
+        totalElements: sorted.length, totalPages: Math.ceil(sorted.length / size) }
+    }
+    const res = await apiClient.get<ApiResponse<PagedResponse<TaskResponse>>>('/api/v1/verification/history', { params: { officerId, page, size } })
     return res.data.data
   },
 

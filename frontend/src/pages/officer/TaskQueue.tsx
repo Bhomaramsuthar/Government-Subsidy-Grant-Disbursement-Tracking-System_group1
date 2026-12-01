@@ -42,7 +42,7 @@ export const TaskQueue: React.FC = () => {
   // Fetch pending tasks for active officer
   const { data, isLoading } = useQuery({
     queryKey: ['officer-tasks', officerId, page, pageSize],
-    queryFn: () => verificationApi.getPendingTasks(officerId, page, pageSize),
+    queryFn: () => verificationApi.getPendingTasks(officerId, page, pageSize), refetchInterval: 30000,
   })
 
   // Reassign mutation
@@ -51,6 +51,7 @@ export const TaskQueue: React.FC = () => {
       verificationApi.reassignTask(taskId, newId),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['officer-tasks'] })
+      queryClient.invalidateQueries({ queryKey: ['officer-history'] })
       success(`Task successfully reassigned to ${res.assignedOfficerId}`, 'Task Reassigned')
       setReassignModal({ isOpen: false, task: null, newOfficerId: '' })
     },
@@ -58,6 +59,11 @@ export const TaskQueue: React.FC = () => {
   })
 
   const tasks = data?.content || []
+  const officerCategory = officerId.includes('FIELD') ? 'Field Verification Officer'
+    : officerId.includes('BLOCK') ? 'Block Programme Officer'
+    : officerId.includes('DISTRICT') ? 'District Nodal Officer'
+    : officerId.includes('STATE') ? 'State Review Officer'
+    : officerId.includes('FINANCE') ? 'Finance Sanction Officer' : 'General Verification Officer'
 
   return (
     <div className="space-y-6">
@@ -72,10 +78,7 @@ export const TaskQueue: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500 font-medium">Assigned Officer ID:</span>
-          <span className="px-2.5 py-1 rounded bg-slate-900 text-amber-400 font-mono text-xs font-semibold">
-            {officerId}
-          </span>
+          <div className="text-right"><p className="text-xs font-semibold text-slate-800">{officerCategory}</p><span className="text-[11px] text-slate-500">Officer ID: <span className="font-mono">{officerId}</span></span></div>
         </div>
       </div>
 

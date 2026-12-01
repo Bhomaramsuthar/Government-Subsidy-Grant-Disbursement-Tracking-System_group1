@@ -54,6 +54,8 @@ export const AppRouter: React.FC = () => {
         <Route path="beneficiary/schemes/:id" element={<SchemeDetails />} />
         <Route path="beneficiary/apply/:schemeId" element={<ApplicationWizard />} />
         <Route path="beneficiary/applications" element={<MyApplications />} />
+        {/* Also accept direct application links copied without the /track suffix. */}
+        <Route path="beneficiary/applications/:id" element={<ApplicationTracker />} />
         <Route path="beneficiary/applications/:id/track" element={<ApplicationTracker />} />
         <Route path="beneficiary/profile" element={<BeneficiaryProfile />} />
 

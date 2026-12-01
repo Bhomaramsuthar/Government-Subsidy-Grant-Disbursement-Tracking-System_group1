@@ -20,4 +20,5 @@ export const paymentBatchesApi = {
   addStage: (planId: string, stageNumber: number, stageName: string, amount: number, scheduledDate?: string) => data(apiClient.post<ApiResponse<Stage>>(`/api/v1/disbursement-plans/${planId}/stages`, { stageNumber, stageName, amount, scheduledDate })),
   activatePlan: (id: string) => data(apiClient.post<ApiResponse<Plan>>(`/api/v1/disbursement-plans/${id}/activate`)),
   prepareStage: (id: string) => data(apiClient.post<ApiResponse<Stage>>(`/api/v1/disbursement-stages/${id}/prepare`)),
+  createNextDisbursement: (planId: string, sanction: { amount: number; sanctionReference: string; reason: string; approvedBy: string }) => data(apiClient.post<ApiResponse<Plan>>(`/api/v1/disbursement-plans/${planId}/next-disbursement`, sanction)),
 }

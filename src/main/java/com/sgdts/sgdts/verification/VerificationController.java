@@ -49,6 +49,17 @@ public class VerificationController {
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(result)));
     }
 
+    /** Shared audit history across all officers, including pending, escalated and completed tasks. */
+    @GetMapping("/api/v1/verification/history")
+    public ResponseEntity<ApiResponse<PagedResponse<TaskResponse>>> getTaskHistory(
+            @RequestParam String officerId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size) {
+        Pageable pageable = PageRequest.of(page, size, org.springframework.data.domain.Sort.by(
+                org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(verificationService.getTaskHistory(officerId, pageable))));
+    }
+
     @PostMapping("/api/v1/verification/tasks/{taskId}/decisions")
     public ResponseEntity<ApiResponse<TaskResponse>> recordDecision(
             @PathVariable UUID taskId,

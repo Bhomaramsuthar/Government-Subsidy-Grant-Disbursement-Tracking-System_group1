@@ -304,7 +304,7 @@ export const SchemeManagement: React.FC = () => {
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* Manage Criteria */}
-                              <Button
+                              {scheme.status !== 'ACTIVE' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -315,10 +315,10 @@ export const SchemeManagement: React.FC = () => {
                                 className="h-8 px-2 text-xs"
                               >
                                 <Sliders className="h-3.5 w-3.5 mr-1" /> Criteria
-                              </Button>
+                              </Button>}
 
                               {/* Manage Routing Rules */}
-                              <Button
+                              {scheme.status !== 'ACTIVE' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -329,10 +329,10 @@ export const SchemeManagement: React.FC = () => {
                                 className="h-8 px-2 text-xs"
                               >
                                 <GitBranch className="h-3.5 w-3.5 mr-1" /> Routing
-                              </Button>
+                              </Button>}
 
                               {/* Edit details */}
-                              <Button
+                              {scheme.status !== 'ACTIVE' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -343,7 +343,7 @@ export const SchemeManagement: React.FC = () => {
                                 className="h-8 w-8 p-0"
                               >
                                 <Edit2 className="h-3.5 w-3.5" />
-                              </Button>
+                              </Button>}
 
                               {/* Activate / Deactivate Toggle */}
                               {scheme.status === 'ACTIVE' ? (

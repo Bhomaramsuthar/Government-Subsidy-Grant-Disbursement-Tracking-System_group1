@@ -18,6 +18,7 @@ public class TaskResponse {
     private VerificationStage stage;
     private TaskStatus status;
     private String assignedOfficerId;
+    private OfficerType assignedOfficerType;
     private LocalDateTime assignedAt;
     private LocalDateTime dueAt;
     private LocalDateTime completedAt;
@@ -35,6 +36,9 @@ public class TaskResponse {
                 .stage(task.getStage())
                 .status(task.getStatus())
                 .assignedOfficerId(task.getAssignedOfficerId())
+                .assignedOfficerType(task.getAssignedOfficerType() != null
+                        ? task.getAssignedOfficerType()
+                        : OfficerType.fromOfficerId(task.getAssignedOfficerId()))
                 .assignedAt(task.getAssignedAt())
                 .dueAt(task.getDueAt())
                 .completedAt(task.getCompletedAt())

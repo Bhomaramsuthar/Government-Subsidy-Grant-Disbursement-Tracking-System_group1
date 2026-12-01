@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { applicationsApi } from '@/api/applications'
 import { verificationApi } from '@/api/verification'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
@@ -7,56 +8,45 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
-import { EmptyState } from '@/components/ui/EmptyState'
+import { formatDate, formatCurrency } from '@/lib/utils'
 import { useToast } from '@/components/ui/Toast'
-import { formatDate, formatDateTime, formatCurrency } from '@/lib/utils'
 import {
   ShieldCheck,
-  Search,
-  CheckCircle2,
-  GitBranch,
-  UserCheck,
-  AlertTriangle,
-  Play,
 } from 'lucide-react'
 
 export const VerificationManagement: React.FC = () => {
-  const queryClient = useQueryClient()
-  const { success, error } = useToast()
+  const client = useQueryClient()
+  const toast = useToast()
   const [selectedAppId, setSelectedAppId] = useState('')
   const [inputAppId, setInputAppId] = useState('')
+  const [officerByTask, setOfficerByTask] = useState<Record<string, string>>({})
 
   // Recent applications under verification
   const { data: appsData, isLoading: appsLoading } = useQuery({
     queryKey: ['verification-apps'],
-    queryFn: () => applicationsApi.listApplications({ status: 'UNDER_VERIFICATION', page: 0, size: 20 }),
+    queryFn: () => applicationsApi.listApplications({ status: 'UNDER_VERIFICATION', page: 0, size: 20 }), refetchInterval: 30000,
   })
 
   // Full workflow for selected application
-  const { data: workflow, isLoading: workflowLoading, refetch } = useQuery({
+  const { data: workflow, isLoading: workflowLoading, isError: workflowError } = useQuery({
     queryKey: ['admin-workflow-inspect', selectedAppId],
     queryFn: () => verificationApi.getWorkflow(selectedAppId),
     enabled: Boolean(selectedAppId),
-    retry: 1,
-  })
-
-  // Create workflow mutation if not created yet
-  const createWorkflowMutation = useMutation({
-    mutationFn: (appId: string) =>
-      verificationApi.createWorkflow({
-        applicationId: appId,
-        schemeId: appId,
-        eligibilityScore: 75,
-        requestedAmount: 10000,
-      }),
-    onSuccess: () => {
-      refetch()
-      success('Verification workflow created and routed into task pipeline', 'Workflow Created')
-    },
-    onError: (err: Error) => error(err.message, 'Workflow Creation Failed'),
+    retry: false,
   })
 
   const applications = appsData?.content || []
+  const assignmentMutation = useMutation({
+    mutationFn: ({ taskId, officerId }: { taskId: string; officerId: string }) => verificationApi.reassignTask(taskId, officerId),
+    onSuccess: (_task, variables) => { client.invalidateQueries({ queryKey: ['admin-workflow-inspect', selectedAppId] }); client.invalidateQueries({ queryKey: ['officer-tasks'] }); toast.success(`Task assigned to ${variables.officerId}`, 'Work assigned') },
+    onError: (err: Error) => toast.error(err.message || 'Could not assign this task', 'Assignment failed'),
+  })
+  const officers = [
+    ['OFFICER-FIELD', 'Field Verification Officer'], ['OFFICER-BLOCK', 'Block Programme Officer'],
+    ['OFFICER-DISTRICT', 'District Nodal Officer'], ['OFFICER-STATE', 'State Review Officer'],
+    ['OFFICER-FINANCE', 'Finance Sanction Officer · Maker'], ['OFFICER-FINANCE-02', 'Finance Sanction Officer · Checker'], ['OFFICER-001', 'General Verification Officer'],
+  ]
+  const suggestedOfficer = (stage: string) => stage.includes('FIELD') ? officers[0][0] : stage.includes('DISTRICT') ? officers[2][0] : stage.includes('FINANCE') ? officers[4][0] : stage.includes('SENIOR') ? officers[3][0] : officers[1][0]
 
   return (
     <div className="space-y-6">
@@ -70,9 +60,8 @@ export const VerificationManagement: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column: Applications selector */}
-        <Card className="lg:col-span-1">
+      <div className="grid grid-cols-1 gap-6">
+        <Card className="w-full">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Active Applications</CardTitle>
             <CardDescription className="text-xs">
@@ -97,12 +86,12 @@ export const VerificationManagement: React.FC = () => {
               </Button>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto">
+            <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
               {appsLoading ? (
                 <LoadingSpinner size="sm" />
               ) : applications.length === 0 ? (
                 <div className="p-4 text-center text-xs text-slate-400">
-                  No applications currently UNDER_VERIFICATION.
+              <div className="mx-auto max-w-md p-4 text-center"><p className="text-sm font-semibold text-slate-700">No open verification work is waiting for assignment.</p><p className="mt-2 text-xs leading-relaxed text-slate-500">When a beneficiary submits an eligible application, the workflow creates stage tasks automatically. Inspect the application here to assign each open task to a Field, Block, District, State, or Finance officer. Assigned work appears in that officer’s own dashboard.</p><Link to="/admin/applications"><Button size="sm" variant="outline" className="mt-3">Open application register</Button></Link></div>
                 </div>
               ) : (
                 applications.map((app) => {
@@ -138,93 +127,20 @@ export const VerificationManagement: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* Right Column: Workflow Details */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <GitBranch className="h-4 w-4 text-indigo-600" />
-                  Verification Workflow Pipeline
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  {selectedAppId ? `Application UUID: ${selectedAppId}` : 'Select an application from the left panel to inspect workflow.'}
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-
+        {selectedAppId && <Card className="w-full">
+          <CardHeader className="pb-3 border-b border-slate-100"><CardTitle className="text-base">Verification record · {applications.find(a=>a.id===selectedAppId)?.referenceNumber || selectedAppId}</CardTitle><CardDescription className="text-xs">Task decisions, assigned officers, and complete remarks.</CardDescription></CardHeader>
           <CardContent className="pt-4">
-            {!selectedAppId ? (
-              <div className="py-16 text-center text-slate-400 text-sm">
-                Select an application to inspect its multi-stage verification tasks and SLA timeline.
-              </div>
-            ) : workflowLoading ? (
+            {workflowLoading ? (
               <LoadingSpinner text="Retrieving workflow state..." />
-            ) : !workflow ? (
+            ) : workflowError || !workflow ? (
               <div className="p-8 text-center space-y-3">
-                <AlertTriangle className="h-8 w-8 text-amber-500 mx-auto" />
                 <p className="text-sm font-semibold text-slate-800">
-                  No Verification Workflow Created
+                  {workflowError ? 'Could not retrieve the verification record' : 'No verification record is available yet'}
                 </p>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  This application does not yet have an active verification workflow.
-                </p>
+                <p className="text-xs text-slate-500">{workflowError ? 'Check the application identifier and backend connection, then try Inspect again.' : 'A record appears after the application enters verification.'}</p>
               </div>
             ) : (
               <div className="space-y-6">
-                {/* Workflow Status Overview */}
-                <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-semibold uppercase text-slate-500">
-                        Workflow Lifecycle
-                      </span>
-                      <div className="mt-1">
-                        <StatusBadge status={workflow.status} type="task" />
-                      </div>
-                    </div>
-                    {workflow.finalDecision && (
-                      <div className="text-right">
-                        <span className="text-xs font-semibold uppercase text-slate-500">
-                          Final Determination
-                        </span>
-                        <div className="mt-1">
-                          <StatusBadge status={workflow.finalDecision} type="decision" />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Stage Sequence Badges */}
-                  <div>
-                    <span className="text-xs font-semibold uppercase text-slate-500 block mb-1.5">
-                      Workflow Routing Pathway:
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {workflow.stages?.map((stage, idx) => {
-                        const isDone = idx < workflow.currentStageIndex || workflow.status === 'COMPLETED'
-                        const isCurrent = idx === workflow.currentStageIndex && workflow.status !== 'COMPLETED'
-                        return (
-                          <div
-                            key={stage}
-                            className={`px-3 py-1 rounded-md text-xs font-medium border ${
-                              isDone
-                                ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-semibold'
-                                : isCurrent
-                                ? 'bg-blue-600 border-blue-600 text-white font-bold'
-                                : 'bg-white border-slate-200 text-slate-500'
-                            }`}
-                          >
-                            {isDone ? '✓ ' : `${idx + 1}. `}
-                            {stage.replace(/_/g, ' ')}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                </div>
-
                 {/* Individual Tasks Table */}
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
@@ -236,6 +152,7 @@ export const VerificationManagement: React.FC = () => {
                         <tr>
                           <th className="px-4 py-2.5">Stage</th>
                           <th className="px-4 py-2.5">Assigned Officer</th>
+                          <th className="px-4 py-2.5">Work routing</th>
                           <th className="px-4 py-2.5">Status</th>
                           <th className="px-4 py-2.5">Decision</th>
                           <th className="px-4 py-2.5">Remarks</th>
@@ -249,8 +166,9 @@ export const VerificationManagement: React.FC = () => {
                               {t.stage.replace(/_/g, ' ')}
                             </td>
                             <td className="px-4 py-3 font-mono text-slate-600">
-                              {t.assignedOfficerId || 'Unassigned'}
+                              <span>{t.assignedOfficerType?.replace(/_/g, ' ') || (t.assignedOfficerId ? 'Officer' : 'Unassigned')}</span><br/><span className="text-[10px] text-slate-400">{t.assignedOfficerId || 'No officer selected'}</span>
                             </td>
+                            <td className="px-4 py-3"><div className="flex min-w-64 gap-2"><select className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" value={officerByTask[t.id] ?? t.assignedOfficerId ?? suggestedOfficer(t.stage)} onChange={e=>setOfficerByTask(old=>({...old,[t.id]:e.target.value}))}>{officers.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><Button size="sm" variant="outline" disabled={assignmentMutation.isPending || t.status==='COMPLETED' || t.status==='CANCELLED'} onClick={()=>assignmentMutation.mutate({taskId:t.id,officerId:officerByTask[t.id] ?? t.assignedOfficerId ?? suggestedOfficer(t.stage)})}>{t.assignedOfficerId?'Reassign':'Assign work'}</Button></div></td>
                             <td className="px-4 py-3">
                               <StatusBadge status={t.status} type="task" />
                             </td>
@@ -261,8 +179,8 @@ export const VerificationManagement: React.FC = () => {
                                 '—'
                               )}
                             </td>
-                            <td className="px-4 py-3 text-slate-500 max-w-xs truncate">
-                              {t.comments || '—'}
+                            <td className="px-4 py-3 text-slate-600 min-w-64 max-w-md">
+                              <div title={t.comments || undefined} className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2">{t.comments || '—'}</div>
                             </td>
                             <td className="px-4 py-3 text-slate-400">
                               {formatDate(t.completedAt)}
@@ -276,7 +194,7 @@ export const VerificationManagement: React.FC = () => {
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </div>
   )

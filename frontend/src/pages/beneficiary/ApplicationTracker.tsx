@@ -5,6 +5,9 @@ import { applicationsApi } from '@/api/applications'
 import { schemesApi } from '@/api/schemes'
 import { eligibilityApi } from '@/api/eligibility'
 import { verificationApi } from '@/api/verification'
+import { complianceApi } from '@/api/compliance'
+import { applicationDocumentsApi } from '@/api/applicationDocuments'
+import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { StatusBadge } from '@/components/common/StatusBadge'
@@ -12,6 +15,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDateTime, formatDate } from '@/lib/utils'
 import type { CriterionResult } from '@/types/eligibility'
+import { parseCriterionResults } from '@/lib/parseCriterionResults'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -27,6 +31,7 @@ import {
 } from 'lucide-react'
 
 export const ApplicationTracker: React.FC = () => {
+  const { role } = useAuth()
   const { id } = useParams<{ id: string }>()
   const queryClient = useQueryClient()
   const { success, error } = useToast()
@@ -61,6 +66,31 @@ export const ApplicationTracker: React.FC = () => {
     retry: 1,
   })
 
+  const { data: complianceItems = [], isLoading: complianceLoading } = useQuery({
+    queryKey: ['application-compliance', id],
+    queryFn: () => complianceApi.listByApplication(id!),
+    enabled: Boolean(id && app),
+  })
+  const complianceMutation = useMutation({
+    mutationFn: ({ requirementId, notes }: { requirementId: string; notes: string }) => complianceApi.submit(requirementId, app!.beneficiaryId, notes),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['application-compliance', id] }); success('Supporting information submitted for review', 'Submission received') },
+    onError: (err: Error) => error(err.message, 'Submission failed'),
+  })
+  const { data: applicationDocuments = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['application-documents', id],
+    queryFn: () => applicationDocumentsApi.list(id!),
+    enabled: Boolean(id && app && role === 'BENEFICIARY'),
+  })
+  const documentMutation = useMutation({
+    mutationFn: ({ file, documentType, notes }: { file: File; documentType: string; notes: string }) =>
+      applicationDocumentsApi.upload(id!, app!.beneficiaryId, file, documentType, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['application-documents', id] })
+      success('Document stored and made available to assigned verification officers', 'Document uploaded')
+    },
+    onError: (err: Error) => error(err.message, 'Document upload failed'),
+  })
+
   // Optional manual submit mutation if application is in DRAFT
   const submitMutation = useMutation({
     mutationFn: () => applicationsApi.submitApplication(id!),
@@ -89,14 +119,7 @@ export const ApplicationTracker: React.FC = () => {
   }
 
   // Parse assessment details JSON
-  let criterionResults: CriterionResult[] = []
-  if (assessment?.assessmentDetails) {
-    try {
-      criterionResults = JSON.parse(assessment.assessmentDetails)
-    } catch {
-      criterionResults = []
-    }
-  }
+  const criterionResults: CriterionResult[] = parseCriterionResults(assessment?.assessmentDetails)
 
   // Parse statusHistory: "STATUS:ISO-TIMESTAMP"
   const historyItems = (app.statusHistory || []).map((entry, index) => {
@@ -172,6 +195,29 @@ export const ApplicationTracker: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      {role === 'BENEFICIARY' && complianceItems.length > 0 && <Card>
+        <CardHeader><CardTitle className="text-sm">Required information and documents</CardTitle><CardDescription className="text-xs">Review each item requested for this application and record the document reference or submission note.</CardDescription></CardHeader>
+        <CardContent className="space-y-3">{complianceLoading ? <LoadingSpinner size="sm"/> : complianceItems.map(item=><DocumentRequirement key={item.id} item={item} busy={complianceMutation.isPending} onSubmit={notes=>complianceMutation.mutate({requirementId:item.id,notes})}/>)}</CardContent>
+      </Card>}
+
+      {role === 'BENEFICIARY' && <Card>
+        <CardHeader><CardTitle className="text-sm">Application supporting documents</CardTitle><CardDescription className="text-xs">Upload PDF or image evidence. Files are stored with this application and visible to officers reviewing it (maximum 10 MB each).</CardDescription></CardHeader>
+        <CardContent className="space-y-4">
+          <form className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2" onSubmit={event => {
+            event.preventDefault()
+            const form = new FormData(event.currentTarget)
+            const file = form.get('file')
+            if (file instanceof File && file.size) documentMutation.mutate({ file, documentType: String(form.get('documentType')), notes: String(form.get('notes') || '') })
+          }}>
+            <label className="text-xs font-semibold text-slate-700">Document category<select name="documentType" className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"><option>Identity proof</option><option>Land record</option><option>Income certificate</option><option>Bank account proof</option><option>Invoice or quotation</option><option>Utilization evidence</option><option>Other supporting document</option></select></label>
+            <label className="text-xs font-semibold text-slate-700">Choose file<input name="file" type="file" accept=".jpg,.jpeg,.png,.pdf,.txt,.doc,.docx,application/pdf,image/jpeg,image/png,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-xs" /></label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Notes<textarea name="notes" rows={2} maxLength={1000} placeholder="Optional context for the reviewing officer" className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm" /></label>
+            <div className="sm:col-span-2 flex justify-end"><Button type="submit" isLoading={documentMutation.isPending} disabled={documentMutation.isPending}>Upload document</Button></div>
+          </form>
+          {documentsLoading ? <LoadingSpinner size="sm" /> : applicationDocuments.length ? <div className="divide-y divide-slate-100">{applicationDocuments.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold text-slate-800">{doc.documentType} · {doc.fileName}</p><p className="text-xs text-slate-500">{(doc.fileSize / 1024).toFixed(0)} KB · {formatDateTime(doc.uploadedAt)}{doc.notes ? ` · ${doc.notes}` : ''}</p></div><a className="text-sm font-semibold text-blue-700 hover:underline" href={applicationDocumentsApi.contentUrl(app.id, doc.id)} target="_blank" rel="noreferrer">View file</a></div>)}</div> : <p className="text-xs text-slate-500">No files uploaded for this application yet.</p>}
+        </CardContent>
+      </Card>}
 
       {/* Grid: Status History Stepper & Verification Stages */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -401,5 +447,11 @@ export const ApplicationTracker: React.FC = () => {
       )}
     </div>
   )
+}
+
+function DocumentRequirement({item,busy,onSubmit}:{item:import('@/api/compliance').ComplianceItem;busy:boolean;onSubmit:(notes:string)=>void}) {
+ const [notes,setNotes]=React.useState('')
+ const canSubmit=['PENDING','REJECTED','OVERDUE'].includes(item.status)
+ return <div className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900">{item.requirementType.replace(/_/g,' ')}</p><p className="mt-1 text-xs text-slate-600">{item.description || 'Supporting document required'}</p><p className="mt-1 text-[11px] text-slate-500">Due {formatDate(item.dueDate)} · {item.mandatory?'Mandatory':'Optional'}</p></div><StatusBadge status={item.status}/></div>{item.remarks&&<p className="mt-2 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs text-slate-600">{item.remarks}</p>}{canSubmit&&<form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={e=>{e.preventDefault();if(notes.trim())onSubmit(notes.trim())}}><input className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-xs" placeholder="Document filename/reference and notes" value={notes} onChange={e=>setNotes(e.target.value)} required/><Button size="sm" isLoading={busy} disabled={busy}>Submit for review</Button></form>}</div>
 }
 

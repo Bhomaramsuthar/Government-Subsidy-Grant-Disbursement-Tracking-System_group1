@@ -6,6 +6,7 @@ import com.sgdts.sgdts.application.GrantApplication;
 import com.sgdts.sgdts.common.BusinessException;
 import com.sgdts.sgdts.common.ConflictException;
 import com.sgdts.sgdts.common.NotFoundException;
+import com.sgdts.sgdts.notification.BeneficiaryNotificationService;
 import com.sgdts.sgdts.eligibility.EligibilityAssessment;
 import com.sgdts.sgdts.eligibility.EligibilityAssessmentRepository;
 import com.sgdts.sgdts.scheme.Scheme;
@@ -18,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -39,6 +41,8 @@ public class VerificationService {
     private final SchemeService schemeService;
     private final EligibilityAssessmentRepository assessmentRepository;
     private final RoutingService routingService;
+    @Autowired(required = false)
+    private BeneficiaryNotificationService beneficiaryNotificationService;
 
     /**
      * Creates a verification workflow for an application that has passed
@@ -100,10 +104,40 @@ public class VerificationService {
         return buildResponse(wf);
     }
 
-    @Transactional(readOnly = true)
     public Page<TaskResponse> getPendingTasks(String officerId, Pageable pageable) {
-        return taskRepository.findByAssignedOfficerIdAndStatus(officerId, TaskStatus.PENDING, pageable)
-                .map(TaskResponse::from);
+        List<VerificationTask> unassigned = taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(
+                List.of(TaskStatus.PENDING, TaskStatus.ESCALATED));
+        if (unassigned != null) unassigned.forEach(task -> {
+            String routedOfficer = officerForStage(task.getStage());
+            if (routedOfficer != null) {
+                task.setAssignedOfficerId(routedOfficer);
+                task.setAssignedOfficerType(OfficerType.fromOfficerId(routedOfficer));
+                task.setAssignedAt(LocalDateTime.now());
+                taskRepository.save(task);
+            }
+        });
+        List<TaskStatus> queueStatuses = List.of(TaskStatus.PENDING, TaskStatus.ESCALATED);
+        Page<VerificationTask> current = taskRepository.findByAssignedOfficerIdAndStatusIn(officerId, queueStatuses, pageable);
+        for (VerificationTask task : current.getContent()) {
+            if (task.getStatus() != TaskStatus.PENDING || task.getAssignedOfficerId() == null) continue;
+            boolean sameOfficerApprovedEarlier = taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream()
+                    .anyMatch(previous -> !previous.getId().equals(task.getId())
+                            && previous.getStage() != task.getStage()
+                            && previous.getDecision() == Decision.APPROVE
+                            && task.getAssignedOfficerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
+            if (sameOfficerApprovedEarlier && task.getStage() == VerificationStage.FINANCE_REVIEW) {
+                task.setAssignedOfficerId("OFFICER-FINANCE-02");
+                task.setAssignedOfficerType(OfficerType.FINANCE_SANCTION);
+                task.setAssignedAt(LocalDateTime.now());
+                taskRepository.save(task);
+            }
+        }
+        return taskRepository.findByAssignedOfficerIdAndStatusIn(officerId, queueStatuses, pageable).map(TaskResponse::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TaskResponse> getTaskHistory(String officerId, Pageable pageable) {
+        return taskRepository.findByAssignedOfficerIdOrderByCreatedAtDesc(officerId, pageable).map(TaskResponse::from);
     }
 
     /**
@@ -150,6 +184,7 @@ public class VerificationService {
 
             if (task.getAssignedOfficerId() == null) {
                 task.setAssignedOfficerId(actor);
+                task.setAssignedOfficerType(OfficerType.fromOfficerId(actor));
                 task.setAssignedAt(LocalDateTime.now());
             }
         }
@@ -178,6 +213,11 @@ public class VerificationService {
             default -> {}
         }
 
+        if (beneficiaryNotificationService != null) {
+            ApplicationStatus status = applicationService.findApplication(workflow.getApplicationId()).getStatus();
+            beneficiaryNotificationService.queueDecisionNotice(workflow.getApplicationId(), status);
+        }
+
         return TaskResponse.from(task);
     }
 
@@ -187,6 +227,7 @@ public class VerificationService {
             throw new BusinessException("Cannot reassign a task in terminal state: " + task.getStatus());
         }
         task.setAssignedOfficerId(newOfficerId != null ? newOfficerId.trim() : null);
+        task.setAssignedOfficerType(OfficerType.fromOfficerId(task.getAssignedOfficerId()));
         task.setAssignedAt(LocalDateTime.now());
         return TaskResponse.from(taskRepository.save(task));
     }
@@ -255,15 +296,30 @@ public class VerificationService {
                     + ". Valid stages: " + List.of(VerificationStage.values()));
         }
 
+        String assignedOfficerId = officerForStage(stage);
         VerificationTask task = VerificationTask.builder()
                 .workflowId(workflow.getId())
                 .applicationId(workflow.getApplicationId())
                 .stage(stage)
+                .assignedOfficerId(assignedOfficerId)
+                .assignedOfficerType(OfficerType.fromOfficerId(assignedOfficerId))
+                .assignedAt(assignedOfficerId == null ? null : LocalDateTime.now())
                 .status(TaskStatus.PENDING)
                 .escalationLevel(EscalationLevel.NONE)
                 .dueAt(LocalDateTime.now().plusHours(TASK_DUE_HOURS))
                 .build();
         return taskRepository.save(task);
+    }
+
+    private String officerForStage(VerificationStage stage) {
+        return switch (stage) {
+            case INITIAL_REVIEW -> null; // intake task is assigned by the administrator
+            case FIELD_VERIFICATION -> "OFFICER-FIELD";
+            case DISTRICT_REVIEW -> "OFFICER-DISTRICT";
+            case SENIOR_APPROVAL -> "OFFICER-STATE";
+            // Keep a separate maker/checker identity for the finance release review.
+            case FINANCE_REVIEW -> "OFFICER-FINANCE-02";
+        };
     }
 
     private VerificationTask findTask(UUID taskId) {

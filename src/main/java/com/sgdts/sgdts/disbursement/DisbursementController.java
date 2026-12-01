@@ -33,6 +33,13 @@ public class DisbursementController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    @PostMapping("/disbursement-plans/{id}/next-disbursement")
+    public ResponseEntity<ApiResponse<DisbursementPlanResponse>> createNextDisbursement(
+            @PathVariable UUID id, @Valid @RequestBody SupplementarySanctionRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
+                "Supplementary tranche created against the recorded sanction", disbursementService.createNextDisbursement(id, request)));
+    }
+
     @PutMapping("/disbursement-plans/{id}")
     public ResponseEntity<ApiResponse<DisbursementPlanResponse>> updatePlan(
             @PathVariable UUID id,

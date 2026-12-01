@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useAuth, UserRole } from '@/context/AuthContext'
 import { Shield, UserCheck, Users, ChevronDown, Check, Database, RefreshCw, AlertTriangle, Wifi, WifiOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export const DemoRoleBar: React.FC = () => {
+  const queryClient = useQueryClient()
   const {
     role,
     setRole,
@@ -52,8 +54,8 @@ export const DemoRoleBar: React.FC = () => {
   const handleToggleDemoData = () => {
     const nextState = !isDemoDataMode
     setIsDemoDataMode(nextState)
-    // Reload queries cleanly
-    window.location.reload()
+    queryClient.clear()
+    if (!nextState) void checkBackendStatus()
   }
 
   const handleCheckBackend = async () => {
@@ -62,7 +64,7 @@ export const DemoRoleBar: React.FC = () => {
     setIsChecking(false)
   }
 
-  const sampleOfficers = ['OFFICER-001', 'OFFICER-002', 'OFFICER-DISTRICT', 'OFFICER-FINANCE']
+  const sampleOfficers = ['OFFICER-001', 'OFFICER-FIELD', 'OFFICER-BLOCK', 'OFFICER-DISTRICT', 'OFFICER-STATE', 'OFFICER-FINANCE', 'OFFICER-FINANCE-02']
 
   return (
     <div className="bg-slate-900 border-b border-slate-800 text-white text-xs shadow-md">

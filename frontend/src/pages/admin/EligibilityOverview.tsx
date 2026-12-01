@@ -10,6 +10,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useToast } from '@/components/ui/Toast'
 import { formatDateTime, formatDate, formatCurrency } from '@/lib/utils'
 import type { CriterionResult } from '@/types/eligibility'
+import { parseCriterionResults } from '@/lib/parseCriterionResults'
 import {
   CheckSquare,
   Search,
@@ -51,14 +52,7 @@ export const EligibilityOverview: React.FC = () => {
     onError: (err: Error) => error(err.message, 'Evaluation Failed'),
   })
 
-  let criterionResults: CriterionResult[] = []
-  if (assessment?.assessmentDetails) {
-    try {
-      criterionResults = JSON.parse(assessment.assessmentDetails)
-    } catch {
-      criterionResults = []
-    }
-  }
+  const criterionResults: CriterionResult[] = parseCriterionResults(assessment?.assessmentDetails)
 
   const applications = applicationsData?.content || []
 
@@ -74,9 +68,9 @@ export const EligibilityOverview: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column: Applications selector */}
-        <Card className="lg:col-span-1">
+      <div className="grid grid-cols-1 gap-6">
+        {/* Full-width application selector */}
+        <Card className="w-full">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm">Select Application to Inspect</CardTitle>
             <CardDescription className="text-xs">
@@ -101,7 +95,7 @@ export const EligibilityOverview: React.FC = () => {
               </Button>
             </div>
 
-            <div className="divide-y divide-slate-100 max-h-[60vh] overflow-y-auto">
+            <div className="grid max-h-52 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
               {appsLoading ? (
                 <LoadingSpinner size="sm" />
               ) : applications.length === 0 ? (
@@ -118,7 +112,7 @@ export const EligibilityOverview: React.FC = () => {
                         setActiveAppId(app.id)
                         setSearchAppId(app.id)
                       }}
-                      className={`w-full text-left p-3 rounded-lg transition-all ${
+                      className={`w-full text-left p-3 rounded-lg border transition-all ${
                         isSelected
                           ? 'bg-blue-50 border border-blue-200'
                           : 'hover:bg-slate-50'
@@ -142,34 +136,12 @@ export const EligibilityOverview: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* Right Column: Assessment Details */}
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-3 border-b border-slate-100">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Sliders className="h-4 w-4 text-blue-600" />
-                  Scoring Engine Dossier
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  {activeAppId ? `Target Application: ${activeAppId}` : 'Select an application on the left to review its eligibility scorecard.'}
-                </CardDescription>
-              </div>
-              {activeAppId && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => assessMutation.mutate(activeAppId)}
-                  isLoading={assessMutation.isPending}
-                  leftIcon={<Play className="h-3.5 w-3.5" />}
-                  className="text-xs"
-                >
-                  Run Eligibility Assessment
-                </Button>
-              )}
-            </div>
+        {/* Results stay contextual to the selected application, without a separate dossier panel. */}
+        {activeAppId && <Card className="w-full">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-slate-100 pb-3">
+            <div><CardTitle className="text-base">Eligibility assessment</CardTitle><CardDescription className="text-xs">Application {activeAppId}</CardDescription></div>
+            <Button variant="primary" size="sm" onClick={() => assessMutation.mutate(activeAppId)} isLoading={assessMutation.isPending} leftIcon={<Play className="h-3.5 w-3.5"/>}>Run assessment</Button>
           </CardHeader>
-
           <CardContent className="pt-4">
             {!activeAppId ? (
               <div className="py-16 text-center text-slate-400 text-sm">
@@ -283,7 +255,7 @@ export const EligibilityOverview: React.FC = () => {
               </div>
             )}
           </CardContent>
-        </Card>
+        </Card>}
       </div>
     </div>
   )

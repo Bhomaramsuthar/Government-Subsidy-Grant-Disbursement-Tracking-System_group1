@@ -15,9 +15,10 @@ export const VerificationHistory: React.FC = () => {
   const { officerId } = useAuth()
 
   // Fetch officer tasks
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ['officer-history', officerId],
-    queryFn: () => verificationApi.getPendingTasks(officerId, 0, 50),
+    queryFn: () => verificationApi.getHistory(officerId, 0, 100),
+    refetchInterval: 10000,
   })
 
   const tasks = data?.content || []
@@ -30,7 +31,7 @@ export const VerificationHistory: React.FC = () => {
           Officer Verification Decision Log
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Historical record of verification findings, audit remarks, and statutory decisions rendered by officer <span className="font-mono font-semibold text-slate-700">{officerId}</span>.
+          Your assigned verification work and decisions. Currently viewing as <span className="font-mono font-semibold text-slate-700">{officerId}</span>.
         </p>
       </div>
 
@@ -43,19 +44,25 @@ export const VerificationHistory: React.FC = () => {
             </span>
           </div>
           <div className="text-xs text-slate-500 font-mono">
-            Officer ID: {officerId}
+            This officer’s activity · refreshes automatically
           </div>
         </div>
 
         <CardContent className="p-0">
           {isLoading ? (
             <LoadingSpinner text="Retrieving decision log..." />
+          ) : isError ? (
+            <div className="m-6 rounded-lg border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
+              <p className="font-semibold">Could not load the shared verification history.</p>
+              <p className="mt-1 text-xs">{error instanceof Error ? error.message : 'The backend did not return a history response.'}</p>
+              <p className="mt-2 text-xs">The running Spring Boot process may need a restart to load the shared history endpoint.</p>
+            </div>
           ) : tasks.length === 0 ? (
             <div className="p-8">
               <EmptyState
                 icon={<History className="h-8 w-8 text-slate-400" />}
-                title="No completed decisions recorded"
-                description={`No verification determinations currently logged under officer identity "${officerId}".`}
+                title="No verification activity recorded yet"
+                description="No tasks or decisions have been returned by the backend for any officer. New assignment, escalation, and decision activity will appear here."
               />
             </div>
           ) : (
@@ -66,6 +73,7 @@ export const VerificationHistory: React.FC = () => {
                     <th className="px-6 py-3.5">Task ID</th>
                     <th className="px-6 py-3.5">Application ID</th>
                     <th className="px-6 py-3.5">Verification Stage</th>
+                    <th className="px-6 py-3.5">Assigned Officer</th>
                     <th className="px-6 py-3.5">Recorded Decision</th>
                     <th className="px-6 py-3.5">Findings / Remarks</th>
                     <th className="px-6 py-3.5">Assigned Date</th>
@@ -83,6 +91,7 @@ export const VerificationHistory: React.FC = () => {
                       <td className="px-6 py-4 font-semibold text-slate-800">
                         {task.stage.replace(/_/g, ' ')}
                       </td>
+                      <td className="px-6 py-4 text-xs"><span className="font-semibold">{task.assignedOfficerType?.replace(/_/g, ' ') || 'Officer'}</span><br/><span className="font-mono text-slate-500">{task.assignedOfficerId || 'Unassigned'}</span></td>
                       <td className="px-6 py-4">
                         {task.decision ? (
                           <StatusBadge status={task.decision} type="decision" />

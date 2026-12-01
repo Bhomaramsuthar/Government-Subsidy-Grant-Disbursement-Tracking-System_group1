@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS verification_tasks (
     stage VARCHAR(50) NOT NULL,
     status VARCHAR(50) NOT NULL DEFAULT 'PENDING',
     assigned_officer_id VARCHAR(255),
+    assigned_officer_type VARCHAR(40),
     assigned_at TIMESTAMP,
     due_at TIMESTAMP,
     completed_at TIMESTAMP,
@@ -209,6 +210,15 @@ CREATE TABLE IF NOT EXISTS disbursement_stages (
     notes TEXT, created_at TIMESTAMP NOT NULL DEFAULT NOW(), updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
     CONSTRAINT uk_disbursement_stage_number UNIQUE(plan_id, stage_number)
 );
+CREATE TABLE IF NOT EXISTS supplementary_sanctions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    plan_id UUID NOT NULL REFERENCES disbursement_plans(id),
+    amount NUMERIC(19,2) NOT NULL CHECK (amount > 0),
+    sanction_reference VARCHAR(255) NOT NULL UNIQUE,
+    reason TEXT NOT NULL,
+    approved_by VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
 
 -- Internal simulated payment batches. These records never represent real PFMS transactions.
 CREATE TABLE IF NOT EXISTS payment_batches (
@@ -227,6 +237,25 @@ CREATE TABLE IF NOT EXISTS payment_jobs (
 );
 CREATE INDEX IF NOT EXISTS idx_payment_jobs_batch ON payment_jobs(batch_id);
 CREATE INDEX IF NOT EXISTS idx_payment_jobs_application ON payment_jobs(application_id);
+
+-- Decision notices are durably queued; a configured departmental SMS provider is required for delivery.
+CREATE TABLE IF NOT EXISTS beneficiary_notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    application_id UUID NOT NULL REFERENCES grant_application(id),
+    beneficiary_id UUID NOT NULL REFERENCES beneficiaries(id),
+    recipient_phone VARCHAR(255) NOT NULL,
+    template_code VARCHAR(100) NOT NULL,
+    message_body TEXT NOT NULL,
+    status VARCHAR(30) NOT NULL DEFAULT 'QUEUED',
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    sent_at TIMESTAMP,
+    provider_reference VARCHAR(255),
+    failure_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_beneficiary_notifications_application ON beneficiary_notifications(application_id, created_at DESC);
+
+-- Functional role is captured at task assignment for clear audit and routing context.
+ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS assigned_officer_type VARCHAR(40);
 
 -- 10. Actual DBT payments for each disbursement stage (legacy reconciliation records)
 CREATE TABLE IF NOT EXISTS disbursement_transactions (
@@ -282,3 +311,20 @@ CREATE INDEX IF NOT EXISTS idx_audit_entity   ON audit_logs(entity_type, entity_
 
 
 
+-- Supporting files submitted by beneficiaries for officer verification.
+-- File contents are held in PostgreSQL bytea so the attachment remains linked
+-- to its application and is included in the normal database backup policy.
+CREATE TABLE IF NOT EXISTS application_documents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    application_id UUID NOT NULL REFERENCES grant_application(id) ON DELETE CASCADE,
+    beneficiary_id UUID NOT NULL,
+    document_type VARCHAR(120) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    content_type VARCHAR(120) NOT NULL,
+    file_size BIGINT NOT NULL,
+    content BYTEA NOT NULL,
+    notes TEXT,
+    uploaded_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_application_documents_application
+    ON application_documents(application_id, uploaded_at DESC);

@@ -4,6 +4,7 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { schemesApi } from '@/api/schemes'
 import { applicationsApi } from '@/api/applications'
 import { beneficiariesApi } from '@/api/beneficiaries'
+import { applicationDocumentsApi } from '@/api/applicationDocuments'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -31,6 +32,7 @@ export const ApplicationWizard: React.FC = () => {
   const [requestedAmount, setRequestedAmount] = useState<number>(0)
   const [eligibilityData, setEligibilityData] = useState<Record<string, string>>({})
   const [declarationAgreed, setDeclarationAgreed] = useState(false)
+  const [supportingFiles, setSupportingFiles] = useState<File[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Fetch Scheme
@@ -110,6 +112,10 @@ export const ApplicationWizard: React.FC = () => {
         requestedAmount,
         eligibilityData,
       })
+
+      for (const file of supportingFiles) {
+        await applicationDocumentsApi.upload(draft.id, beneficiaryId, file, 'Beneficiary supporting evidence', '')
+      }
 
       // Step 2: Submit Draft (triggers automated post-submission eligibility review & verification workflow)
       await applicationsApi.submitApplication(draft.id)
@@ -439,6 +445,13 @@ export const ApplicationWizard: React.FC = () => {
                 </table>
               </div>
             </div>
+
+            {/* Statutory Declaration */}
+            <section className="rounded-xl border border-slate-200 p-4 space-y-3">
+              <div><h4 className="text-sm font-bold text-slate-900">Supporting evidence</h4><p className="mt-1 text-xs text-slate-500">Attach documents for officer review: JPG, PNG, PDF, TXT, DOC, or DOCX (up to 10 MB each). You can add more after submission.</p></div>
+              <input type="file" multiple accept=".jpg,.jpeg,.png,.pdf,.txt,.doc,.docx" onChange={e => setSupportingFiles(Array.from(e.target.files || []))} className="block w-full rounded-md border border-slate-300 bg-white p-2 text-xs" />
+              {supportingFiles.length > 0 && <ul className="space-y-1 text-xs text-slate-600">{supportingFiles.map((f,i)=><li key={`${f.name}-${i}`}>{f.name} · {(f.size/1024).toFixed(0)} KB</li>)}</ul>}
+            </section>
 
             {/* Statutory Declaration */}
             <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-3">

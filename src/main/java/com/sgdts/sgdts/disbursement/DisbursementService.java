@@ -30,6 +30,7 @@ public class DisbursementService {
     private final ApplicationService applicationService;
     private final ComplianceService complianceService;
     private final FundUtilizationService fundUtilizationService;
+    private final SupplementarySanctionRepository supplementarySanctionRepository;
 
     private static final List<DisbursementStatus> BLOCKING_PLAN_STATUSES = List.of(
             DisbursementStatus.DRAFT,
@@ -76,6 +77,36 @@ public class DisbursementService {
                 .orElseThrow(() -> new NotFoundException("DisbursementPlan for application", applicationId));
         List<DisbursementStage> stages = stageRepository.findByPlanIdOrderByStageNumberAsc(plan.getId());
         return DisbursementPlanResponse.from(plan, stages);
+    }
+
+    public DisbursementPlanResponse createNextDisbursement(UUID planId, SupplementarySanctionRequest request) {
+        DisbursementPlan plan = findPlan(planId);
+        if (plan.getPlanStatus() != DisbursementStatus.COMPLETED) {
+            throw new BusinessException("A supplementary disbursement can only follow a completed plan");
+        }
+        if (request.getSanctionReference().trim().isBlank() || request.getReason().trim().isBlank()) {
+            throw new BusinessException("A formal sanction reference and reason are required");
+        }
+        GrantApplication app = applicationService.findApplication(plan.getApplicationId());
+        if (app.getStatus() != ApplicationStatus.APPROVED) {
+            throw new BusinessException("Only an approved application can receive a supplementary disbursement");
+        }
+        List<DisbursementStage> stages = stageRepository.findByPlanIdOrderByStageNumberAsc(planId);
+        int nextNumber = stages.stream().mapToInt(DisbursementStage::getStageNumber).max().orElse(0) + 1;
+        plan.setTotalSanctionedAmount(plan.getTotalSanctionedAmount().add(request.getAmount()));
+        plan.setPlanStatus(DisbursementStatus.ACTIVE);
+        plan.setUpdatedBy(request.getApprovedBy().trim());
+        plan.setNotes(((plan.getNotes() == null ? "" : plan.getNotes() + "\n")
+                + "Supplementary sanction " + request.getSanctionReference().trim() + ": " + request.getReason().trim()).trim());
+        planRepository.save(plan);
+        supplementarySanctionRepository.save(SupplementarySanction.builder()
+                .planId(planId).amount(request.getAmount()).sanctionReference(request.getSanctionReference().trim())
+                .reason(request.getReason().trim()).approvedBy(request.getApprovedBy().trim()).build());
+        stageRepository.save(DisbursementStage.builder().planId(planId).stageNumber(nextNumber)
+                .stageName("Supplementary tranche " + nextNumber).amount(request.getAmount())
+                .releaseCondition("Supplementary sanction " + request.getSanctionReference().trim())
+                .status(DisbursementStageStatus.SCHEDULED).notes(request.getReason().trim()).build());
+        return DisbursementPlanResponse.from(plan, stageRepository.findByPlanIdOrderByStageNumberAsc(planId));
     }
 
     @Transactional(readOnly = true)

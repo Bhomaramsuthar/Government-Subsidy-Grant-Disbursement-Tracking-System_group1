@@ -21,10 +21,22 @@ import {
 
 export const OfficerDashboard: React.FC = () => {
   const { officerId } = useAuth()
+  const assignment = officerId.includes('FIELD') ? 'Field Verification Officer'
+    : officerId.includes('BLOCK') ? 'Block Programme Officer'
+    : officerId.includes('DISTRICT') ? 'District Nodal Officer'
+    : officerId.includes('STATE') ? 'State Review Officer'
+    : officerId.includes('FINANCE') ? 'Finance Sanction Officer'
+    : 'Verification Officer'
+  const responsibility = officerId.includes('FIELD') ? 'Conduct field visits, record verification findings, and return evidence with clear remarks.'
+    : officerId.includes('BLOCK') ? 'Review block-level records, confirm local eligibility conditions, and route complete cases onward.'
+    : officerId.includes('DISTRICT') ? 'Review district verification outcomes, resolve exceptions, and record the district determination.'
+    : officerId.includes('STATE') ? 'Review escalated cases, apply scheme policy consistently, and record state-level decisions.'
+    : officerId.includes('FINANCE') ? 'Review sanction and tranche controls, validate payable records, and monitor payment batch readiness.'
+    : 'Review assigned applications, validate supporting records, and record the formal determination.'
 
   const { data, isLoading } = useQuery({
     queryKey: ['officer-dashboard-tasks', officerId],
-    queryFn: () => verificationApi.getPendingTasks(officerId, 0, 10),
+    queryFn: () => verificationApi.getPendingTasks(officerId, 0, 10), refetchInterval: 30000,
   })
 
   const tasks = data?.content || []
@@ -41,15 +53,15 @@ export const OfficerDashboard: React.FC = () => {
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-amber-400 bg-amber-950/80 px-2.5 py-1 rounded border border-amber-800/80">
-              Field & District Review Authority
+              {assignment}
             </span>
             <span className="text-xs font-mono text-slate-400">ID: {officerId}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-3">
-            Officer Verification Workspace
+            {assignment} Workspace
           </h1>
           <p className="text-slate-300 text-sm mt-2 max-w-xl leading-relaxed">
-            Statutory verification workbench for validating applicant documents, citizen eligibility declarations, and recording formal approval decisions.
+            {responsibility}
           </p>
         </div>
 

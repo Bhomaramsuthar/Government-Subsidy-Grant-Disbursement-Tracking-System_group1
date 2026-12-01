@@ -1,9 +1,11 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { applicationsApi } from '@/api/applications'
 import { schemesApi } from '@/api/schemes'
 import { beneficiariesApi } from '@/api/beneficiaries'
 import { eligibilityApi } from '@/api/eligibility'
+import { complianceApi } from '@/api/compliance'
+import { applicationDocumentsApi } from '@/api/applicationDocuments'
 import { verificationApi } from '@/api/verification'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
@@ -14,6 +16,7 @@ import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
 import type { TaskResponse, Decision } from '@/types/verification'
 import type { CriterionResult } from '@/types/eligibility'
+import { parseCriterionResults } from '@/lib/parseCriterionResults'
 import {
   ShieldCheck,
   CheckCircle,
@@ -45,6 +48,11 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
 
   const [decision, setDecision] = useState<Decision>('APPROVE')
   const [comments, setComments] = useState('')
+  const escalated = task?.status === 'ESCALATED'
+  useEffect(() => {
+    setDecision('APPROVE')
+    setComments('')
+  }, [task?.id])
 
   // 1. Fetch Application
   const { data: application, isLoading: appLoading } = useQuery({
@@ -74,6 +82,17 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
     enabled: Boolean(task?.applicationId && isOpen),
   })
 
+  const { data: complianceItems = [] } = useQuery({
+    queryKey: ['review-compliance', task?.applicationId],
+    queryFn: () => complianceApi.listByApplication(task!.applicationId),
+    enabled: Boolean(task?.applicationId && isOpen),
+  })
+  const { data: applicationDocuments = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['review-documents', task?.applicationId],
+    queryFn: () => applicationDocumentsApi.list(task!.applicationId),
+    enabled: Boolean(task?.applicationId && isOpen),
+  })
+
   // Decision Mutation
   const decisionMutation = useMutation({
     mutationFn: () =>
@@ -84,6 +103,7 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['officer-tasks'] })
+      queryClient.invalidateQueries({ queryKey: ['officer-history'] })
       queryClient.invalidateQueries({ queryKey: ['workflow-track'] })
       queryClient.invalidateQueries({ queryKey: ['admin-applications'] })
       success(`Decision "${decision}" recorded for stage ${res.stage}`, 'Decision Recorded')
@@ -92,14 +112,7 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
     onError: (err: Error) => error(err.message, 'Decision Recording Failed'),
   })
 
-  let criterionResults: CriterionResult[] = []
-  if (assessment?.assessmentDetails) {
-    try {
-      criterionResults = JSON.parse(assessment.assessmentDetails)
-    } catch {
-      criterionResults = []
-    }
-  }
+  const criterionResults: CriterionResult[] = parseCriterionResults(assessment?.assessmentDetails)
 
   const isLoading = appLoading
 
@@ -163,6 +176,17 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Eligibility Assessment Telemetry */}
+          <section className="rounded-xl border border-slate-200 p-4">
+            <h3 className="text-sm font-bold text-slate-900">Supporting information and compliance</h3>
+            <p className="mt-1 text-xs text-slate-500">Beneficiary submissions and review status for this application.</p>
+            <div className="mt-3 rounded-lg border border-blue-100 bg-blue-50/60 p-3">
+              <p className="text-xs font-bold uppercase tracking-wide text-blue-900">Uploaded application files</p>
+              {documentsLoading ? <p className="mt-2 text-xs text-slate-500">Loading submitted files…</p> : applicationDocuments.length ? <div className="mt-2 divide-y divide-blue-100">{applicationDocuments.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-xs font-semibold text-slate-800">{doc.documentType} · {doc.fileName}</p><p className="text-[11px] text-slate-500">{(doc.fileSize / 1024).toFixed(0)} KB · {formatDateTime(doc.uploadedAt)}{doc.notes ? ` · ${doc.notes}` : ''}</p></div><a className="text-xs font-bold text-blue-700 hover:underline" href={applicationDocumentsApi.contentUrl(task!.applicationId, doc.id)} target="_blank" rel="noreferrer">Open file</a></div>)}</div> : <p className="mt-2 text-xs text-slate-500">No files have been uploaded for this application.</p>}
+            </div>
+            {complianceItems.length ? <div className="mt-3 divide-y divide-slate-100">{complianceItems.map(item => <div key={item.id} className="py-3 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-slate-800">{item.requirementType.replace(/_/g, ' ')}</p><StatusBadge status={item.status}/></div><p className="mt-1 text-xs text-slate-600">{item.description || 'Supporting document required'}{item.mandatory ? ' · Mandatory' : ' · Optional'}</p>{item.remarks && <p className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs text-slate-600">{item.remarks}</p>}</div>)}</div> : <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No additional documents have been requested for this application.</p>}
+          </section>
 
           {/* Eligibility Assessment Telemetry */}
           {assessment && (
@@ -230,10 +254,12 @@ export const ApplicationReviewModal: React.FC<ApplicationReviewModalProps> = ({
             {/* Decision Radio Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { id: 'APPROVE', label: 'Approve Stage', icon: CheckCircle, color: 'hover:border-emerald-500' },
-                { id: 'REJECT', label: 'Reject Claim', icon: XCircle, color: 'hover:border-rose-500' },
-                { id: 'RETURN_FOR_CORRECTION', label: 'Return for Fix', icon: RotateCcw, color: 'hover:border-amber-500' },
-                { id: 'FLAG_FOR_REVIEW', label: 'Flag / Escalate', icon: AlertTriangle, color: 'hover:border-purple-500' },
+                { id: 'APPROVE', label: escalated ? 'Resolve: Approve' : 'Approve Stage', icon: CheckCircle, color: 'hover:border-emerald-500' },
+                { id: 'REJECT', label: escalated ? 'Resolve: Reject' : 'Reject Claim', icon: XCircle, color: 'hover:border-rose-500' },
+                ...(!escalated ? [
+                  { id: 'RETURN_FOR_CORRECTION', label: 'Return for Fix', icon: RotateCcw, color: 'hover:border-amber-500' },
+                  { id: 'FLAG_FOR_REVIEW', label: 'Flag / Escalate', icon: AlertTriangle, color: 'hover:border-purple-500' },
+                ] : []),
               ].map((item) => {
                 const Icon = item.icon
                 const isSelected = decision === item.id

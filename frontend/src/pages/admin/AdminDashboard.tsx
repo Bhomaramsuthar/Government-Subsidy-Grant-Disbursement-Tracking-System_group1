@@ -42,16 +42,19 @@ export const AdminDashboard: React.FC = () => {
   const { data: schemesData, isLoading: schemesLoading, isError: schemesError } = useQuery({
     queryKey: ['admin', 'schemes'],
     queryFn: () => schemesApi.listSchemes(undefined, 0, 100),
+    refetchInterval: isDemoDataMode ? false : 30000,
   })
 
   const { data: beneficiariesData, isLoading: beneficiariesLoading, isError: beneficiariesError } = useQuery({
     queryKey: ['admin', 'beneficiaries'],
     queryFn: () => beneficiariesApi.listAll(0, 100),
+    refetchInterval: isDemoDataMode ? false : 30000,
   })
 
   const { data: applicationsData, isLoading: applicationsLoading, isError: applicationsError } = useQuery({
     queryKey: ['admin', 'applications'],
     queryFn: () => applicationsApi.listApplications({ page: 0, size: 100 }),
+    refetchInterval: isDemoDataMode ? false : 30000,
   })
 
   const isLoading = schemesLoading || beneficiariesLoading || applicationsLoading
@@ -89,15 +92,19 @@ export const AdminDashboard: React.FC = () => {
 
   const PIE_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#6366f1', '#ef4444', '#94a3b8']
 
-  // Monthly breakdown mock/computed for Bar Chart
-  const trendData = [
-    { month: 'Jun', submitted: 18, approved: 12 },
-    { month: 'Jul', submitted: 24, approved: 19 },
-    { month: 'Aug', submitted: 35, approved: 28 },
-    { month: 'Sep', submitted: 42, approved: 34 },
-    { month: 'Oct', submitted: 56, approved: 45 },
-    { month: 'Nov', submitted: totalApplicationsCount || 68, approved: approvedApplications.length || 52 },
-  ]
+  // Build the visible six month trend from the loaded application records.
+  const trendData = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date()
+    date.setDate(1)
+    date.setMonth(date.getMonth() - (5 - index))
+    const year = date.getFullYear()
+    const month = date.getMonth()
+    const inMonth = applications.filter(app => {
+      const submitted = new Date(app.submittedAt || app.createdAt)
+      return submitted.getFullYear() === year && submitted.getMonth() === month
+    })
+    return { month: date.toLocaleString('en-IN', { month: 'short' }), submitted: inMonth.length, approved: inMonth.filter(app => app.status === 'APPROVED').length }
+  })
 
   if (isLoading) {
     return <LoadingSpinner text="Loading National DBT Dashboard telemetry..." />
@@ -121,12 +128,12 @@ export const AdminDashboard: React.FC = () => {
               Configure Scheme
             </Button>
           </Link>
-          <Link to="/admin/reports">
-            <Button variant="outline" size="sm" leftIcon={<ArrowUpRight className="h-4 w-4" />}>
-              Export Analytics
-            </Button>
-          </Link>
         </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-blue-100 bg-white shadow-xs" aria-label="Active scheme announcements">
+        <div className="flex items-center gap-3 border-b border-blue-50 px-4 py-2"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500"/><span className="text-[10px] font-bold uppercase tracking-widest text-blue-800">Enrollment windows</span><span className="text-xs text-slate-500">Active schemes</span></div>
+        <div className="overflow-hidden py-3"><div className="flex min-w-max items-center gap-10 px-5 scheme-marquee">{[...schemes.filter(s=>s.status==='ACTIVE'),...schemes.filter(s=>s.status==='ACTIVE')].map((scheme,index)=><span key={`${scheme.id}-${index}`} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500"/>{scheme.name}<span className="text-xs font-normal text-emerald-700">Accepting applications</span></span>)}{schemes.filter(s=>s.status==='ACTIVE').length===0&&<span className="text-sm text-slate-500">No schemes are currently accepting applications.</span>}</div></div>
       </div>
 
       {/* Backend Offline / Demo Switch Banner */}
@@ -230,7 +237,7 @@ export const AdminDashboard: React.FC = () => {
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Approved Grants
+                Sanctioned Amount
               </p>
               <div className="flex items-baseline gap-2 mt-1.5">
                 <span className="text-2xl font-bold text-slate-900">

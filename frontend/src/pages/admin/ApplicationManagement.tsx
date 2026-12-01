@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import { applicationsApi } from '@/api/applications'
+import { beneficiariesApi } from '@/api/beneficiaries'
 import { schemesApi } from '@/api/schemes'
 import { eligibilityApi } from '@/api/eligibility'
 import { Card, CardContent } from '@/components/ui/Card'
@@ -85,6 +86,11 @@ export const ApplicationManagement: React.FC = () => {
   })
 
   const applications = data?.content || []
+  const beneficiaryQueries = useQueries({ queries: applications.map(app => ({
+    queryKey: ['admin-beneficiary-name', app.beneficiaryId],
+    queryFn: () => beneficiariesApi.getById(app.beneficiaryId),
+  })) })
+  const beneficiaryNameById = new Map(applications.map((app, index) => [app.beneficiaryId, beneficiaryQueries[index]?.data?.fullName]))
   const schemes = schemesData?.content || []
 
   return (
@@ -171,7 +177,7 @@ export const ApplicationManagement: React.FC = () => {
               <table className="w-full text-left text-sm text-slate-600">
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 uppercase tracking-wider">
                   <tr>
-                    <th className="px-6 py-3.5">Reference Number</th>
+                    <th className="px-6 py-3.5">Application / Beneficiary</th>
                     <th className="px-6 py-3.5">Scheme & Version</th>
                     <th className="px-6 py-3.5">Beneficiary ID</th>
                     <th className="px-6 py-3.5">Grant Claim</th>
@@ -186,6 +192,7 @@ export const ApplicationManagement: React.FC = () => {
                     <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-6 py-4 font-mono font-medium text-blue-600">
                         {app.referenceNumber}
+                        <div className="mt-1 font-sans text-xs font-semibold text-slate-800">{beneficiaryNameById.get(app.beneficiaryId) || 'Loading beneficiary…'}</div>
                       </td>
                       <td className="px-6 py-4 text-xs font-mono text-slate-700">
                         <div>{app.schemeId.substring(0, 8)}...</div>

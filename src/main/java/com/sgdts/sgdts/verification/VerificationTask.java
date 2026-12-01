@@ -41,6 +41,9 @@ public class VerificationTask {
     /** ID of the officer currently assigned; null = unassigned. */
     private String assignedOfficerId;
 
+    @Enumerated(EnumType.STRING)
+    private OfficerType assignedOfficerType;
+
     private LocalDateTime assignedAt;
 
     /** Configurable SLA deadline for this task. */

@@ -25,14 +25,16 @@ SGDTS provides transparent, auditable, and rule-governed welfare entitlement del
 │  ├── Scheme Management (Envelopes, Criteria Matrix, Routing Rules)     │
 │  ├── Rule-Based Deterministic Scoring Engine (Normalized 0–100%)       │
 │  ├── Multi-Stage Verification Pipeline (Separation of Duties Policy)   │
-│  └── Direct Benefit Transfer (DBT) & PFMS Reconciliation Layer         │
+│  ├── Sanctioned disbursement plans, tranches & payment batch controls  │
+│  ├── Beneficiary evidence storage and compliance gates                 │
 └──────────────────────────────────┬─────────────────────────────────────┘
                                    │
                                    ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │                        Verification Authorities                        │
 │  - Officer Review Docket & 72-Hour SLA Queue                           │
-│  - Multi-Level Approval / Rejection / Return / Flag Actions            │
+│  - Stage-routed approval / rejection / return / escalation              │
+│  - Officer-specific queues and decision histories                      │
 │  - Administrative Auditing & Governance Telemetry                      │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -49,9 +51,12 @@ Government-Subsidy-Grant-Disbursement-Tracking-System_group1/
 │   │   ├── beneficiary/                  # Citizen profile registry & verification
 │   │   ├── common/                       # Global exceptions, ApiResponse & PagedResponse
 │   │   ├── config/                       # SecurityConfig (CORS), AppConfig
+│   │   ├── documents/                    # Application attachments stored in PostgreSQL
+│   │   ├── disbursement/                 # Plans, stages, batches & supplementary sanctions
 │   │   ├── eligibility/                  # Deterministic scoring engine & assessments
+│   │   ├── notification/                 # Beneficiary decision notices
 │   │   ├── scheme/                       # Scheme policy, criteria builder & routing rules
-│   │   └── verification/                 # Workflows, tasks, SLAs & separation of duties
+│   │   └── verification/                 # Stage routing, officer queues, history & SLA
 │   └── main/resources/
 │       ├── application.properties        # Supabase / PostgreSQL datasource config
 │       └── schema-supabase.sql           # Complete DDL schema & initial seed data
@@ -79,9 +84,17 @@ Government-Subsidy-Grant-Disbursement-Tracking-System_group1/
 
 | Role | Route | Key Capabilities |
 |---|---|---|
-| **Administrator** | `/admin/*` | Scheme authoring, criteria weights, verification routing, citizen management, global claims oversight, disbursement tracking, and CSV audit exports. |
-| **Citizen Beneficiary** | `/beneficiary/*` | Browse schemes, fill dynamic eligibility questionnaires, submit formal affirmations, track claim progress, and manage citizen profile. |
-| **Verification Officer** | `/officer/*` | Review assigned tasks within 72-hour SLAs, examine applicant scorecards, record determinations (**APPROVE**, **REJECT**, **RETURN**, **FLAG**), and enforce Separation of Duties. |
+| **Administrator** | `/admin/*` | Manage schemes, beneficiaries and claims; assign intake work; inspect eligibility and verification; manage sanction plans, stages, batches, and reports. |
+| **Citizen Beneficiary** | `/beneficiary/*` | Browse schemes, complete scheme criteria, submit an application, upload supporting evidence, and track review progress. |
+| **Verification Officer** | `/officer/*` | Work an officer-specific queue and history, review applicant evidence, and record **APPROVE**, **REJECT**, **RETURN_FOR_CORRECTION**, or **FLAG_FOR_REVIEW** decisions within the task SLA. |
+
+### Verification routing
+
+Initial review is assigned by an administrator. Later workflow stages route automatically: field verification to `OFFICER-FIELD`, district review to `OFFICER-DISTRICT`, senior review to `OFFICER-STATE`, and finance review to the separate checker identity `OFFICER-FINANCE-02`. Finance maker/checker separation prevents one officer from approving both an earlier stage and final finance review. Each officer's history contains only that officer's assigned tasks. The top-bar role and officer selector is a development/demo identity switcher, not production authentication.
+
+### Beneficiary evidence
+
+Applicants can attach JPG/JPEG, PNG, PDF, TXT, DOC, and DOCX files during submission or later from the application tracker. Files are stored as PostgreSQL `bytea` records linked to the application and can be opened from the officer review dossier. Uploads are limited to 10 MB per file. Configure database backups, retention, and access controls for deployment.
 
 ---
 
@@ -89,7 +102,7 @@ Government-Subsidy-Grant-Disbursement-Tracking-System_group1/
 
 ### Prerequisites
 - **Java 21** or higher
-- **Node.js 18+** & **npm 9+**
+- **Node.js 20.19+** & **npm 9+** (required by the current Vite toolchain)
 - **PostgreSQL 14+** (Local or [Supabase](https://supabase.com))
 
 ---
@@ -124,7 +137,7 @@ $env:DB_PASSWORD="[YOUR-PASSWORD]"
 .\mvnw.cmd spring-boot:run
 ```
 
-The Spring Boot backend will start on **`http://localhost:8080`**.
+The Spring Boot backend will start on **`http://localhost:8080`**. Spring Boot DevTools is included for development restarts.
 
 ---
 
@@ -142,6 +155,18 @@ Open **`http://localhost:5173`** in your browser.
 
 - All `/api/*` network requests are automatically proxied to `http://localhost:8080`.
 - The frontend includes a built-in **Demo Data Mode** toggle at the top bar for testing all UI screens and workflows offline without a running database.
+
+### One-command live development (Windows)
+
+From the `frontend` directory, start the full development stack once:
+
+```powershell
+npm run dev:stack
+```
+
+Use this instead of starting the backend and frontend separately. Stop existing processes using ports 5173 or 8080 first. Keep the launcher terminal open while developing. Vite hot-reloads frontend edits. Java/resource edits are watched, compiled without running tests, then picked up by Spring Boot DevTools. Refresh the browser after a backend restart to load the new API behavior. Stop both services with `Ctrl+C` in that terminal.
+
+This watcher is for local development only. It compiles application sources, not tests; run the test suite separately before committing.
 
 ---
 
@@ -163,13 +188,21 @@ Open **`http://localhost:5173`** in your browser.
 | `/api/v1/applications/{id}/cancel` | POST | Withdraw / cancel application |
 | `/api/v1/applications/{id}/eligibility-assessment` | GET, POST | Retrieve or trigger scoring assessment |
 | `/api/v1/applications/{id}/workflow` | GET | Retrieve full verification workflow audit trail |
-| `/api/v1/verification/tasks` | GET | Fetch assigned verification queue for officer |
+| `/api/v1/applications/{id}/documents` | GET, POST | List or upload application evidence (multipart form) |
+| `/api/v1/applications/{id}/documents/{documentId}/content` | GET | View an uploaded file |
+| `/api/v1/verification/tasks?officerId={id}` | GET | Fetch that officer's pending and escalated queue |
+| `/api/v1/verification/history?officerId={id}` | GET | Fetch that officer's task and decision history |
 | `/api/v1/verification/tasks/{taskId}/decisions` | POST | Record official determination |
 | `/api/v1/verification/tasks/{taskId}/reassign` | POST | Reassign task to another officer |
+| `/api/v1/disbursement-plans/{id}/next-disbursement` | POST | Record a supplementary sanction and schedule a tranche |
+
+Disbursement actions create internal plans, stages, batches, and payment instructions. No external PFMS/bank settlement connector is configured.
 
 ---
 
 ## 🧪 Testing & Verification
+
+The automated suite covers backend services, controllers, integrations, eligibility, compliance, verification, and disbursement.
 
 ### Run Backend Tests
 ```bash

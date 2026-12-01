@@ -22,5 +22,11 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
 
     Page<VerificationTask> findByAssignedOfficerIdAndStatus(String officerId, TaskStatus status, Pageable pageable);
 
+    Page<VerificationTask> findByAssignedOfficerIdAndStatusIn(String officerId, List<TaskStatus> statuses, Pageable pageable);
+
+    Page<VerificationTask> findByAssignedOfficerIdOrderByCreatedAtDesc(String officerId, Pageable pageable);
+
+    List<VerificationTask> findByAssignedOfficerIdIsNullAndStatusIn(List<TaskStatus> statuses);
+
     List<VerificationTask> findByWorkflowId(UUID workflowId);
 }

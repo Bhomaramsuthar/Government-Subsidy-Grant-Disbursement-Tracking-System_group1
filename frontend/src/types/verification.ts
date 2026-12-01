@@ -30,6 +30,7 @@ export interface TaskResponse {
   stage: VerificationStage
   status: TaskStatus
   assignedOfficerId?: string
+  assignedOfficerType?: 'FIELD_VERIFICATION' | 'BLOCK_PROGRAMME' | 'DISTRICT_NODAL' | 'STATE_REVIEW' | 'FINANCE_SANCTION' | 'GENERAL_VERIFICATION'
   assignedAt?: string
   dueAt: string
   completedAt?: string
