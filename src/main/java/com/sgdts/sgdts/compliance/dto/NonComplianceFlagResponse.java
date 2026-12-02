@@ -20,6 +20,10 @@ public class NonComplianceFlagResponse {
     private UUID id;
     private UUID applicationId;
     private UUID stageId;
+    private UUID beneficiaryId;
+    private java.time.LocalDate dueDate;
+    private Long daysOverdue;
+    private String resolutionDetails;
     private UUID requirementId;
     private String flagType;
     private NonComplianceSeverity severity;
@@ -37,6 +41,10 @@ public class NonComplianceFlagResponse {
                 .id(flag.getId())
                 .applicationId(flag.getApplicationId())
                 .stageId(flag.getStageId())
+                .beneficiaryId(flag.getBeneficiaryId())
+                .dueDate(flag.getDueDate())
+                .daysOverdue(flag.getDaysOverdue())
+                .resolutionDetails(flag.getResolutionDetails())
                 .requirementId(flag.getRequirementId())
                 .flagType(flag.getFlagType())
                 .severity(flag.getSeverity())

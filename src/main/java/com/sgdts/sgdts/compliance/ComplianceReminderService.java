@@ -1,9 +1,6 @@
 package com.sgdts.sgdts.compliance;
 
-import com.sgdts.sgdts.application.ApplicationRepository;
-import com.sgdts.sgdts.beneficiary.BeneficiaryRepository;
 import com.sgdts.sgdts.audit.OperationalAuditService;
-import com.sgdts.sgdts.notification.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -17,9 +14,7 @@ import java.util.*;
 public class ComplianceReminderService {
     private final ComplianceRequirementRepository requirements;
     private final ComplianceReminderLogRepository reminderLogs;
-    private final ApplicationRepository applications;
-    private final BeneficiaryRepository beneficiaries;
-    private final BeneficiaryNotificationRepository notifications;
+    private final ComplianceReminderDelivery delivery;
     private final OperationalAuditService audit;
     private final Clock clock;
 
@@ -41,16 +36,14 @@ public class ComplianceReminderService {
             }
             entry.setDeliveryAttemptCount(entry.getDeliveryAttemptCount() + 1);
             entry.setLastDeliveryAttemptAt(LocalDateTime.now(clock));
-            var recipient = applications.findById(requirement.getApplicationId())
-                    .flatMap(app -> beneficiaries.findById(app.getBeneficiaryId()));
-            if (recipient.isEmpty()) continue;
-            var beneficiary = recipient.get();
-            notifications.save(BeneficiaryNotification.builder()
-                    .applicationId(requirement.getApplicationId()).beneficiaryId(beneficiary.getId())
-                    .recipientPhone(beneficiary.getPhone()).templateCode("COMPLIANCE_" + entry.getReminderType())
-                    .messageBody(entry.getMessage()).status(NotificationStatus.QUEUED).build());
+            var recipient = delivery.deliver(requirement.getApplicationId(), entry.getReminderType(), entry.getMessage());
+            if (recipient.isEmpty()) {
+                audit.record(null, "REMINDER_INBOX_RETRY", "COMPLIANCE_REMINDER", entry.getId(),
+                        requirement.getApplicationId(), null, "FAILED", "Beneficiary record is unavailable");
+                continue;
+            }
             entry.setDeliveryStatus("IN_APP_QUEUED");
-            entry.setRecipient(beneficiary.getId().toString());
+            entry.setRecipient(recipient.get().toString());
             entry.setFailureReason(null);
             audit.record(null, "REMINDER_INBOX_RETRY", "COMPLIANCE_REMINDER", entry.getId(),
                     requirement.getApplicationId(), null, "SUCCESS", "Persistent inbox entry created");
@@ -60,11 +53,20 @@ public class ComplianceReminderService {
     private int create(ComplianceRequirement req,String type,LocalDate scheduled){
         if(reminderLogs.existsByRequirementIdAndReminderTypeAndScheduledDate(req.getId(),type,scheduled))return 0;
         String message="Compliance requirement '"+(req.getTitle()==null?req.getDescription():req.getTitle())+"' "+(type.equals("OVERDUE")?"is overdue":"is due "+(type.equals("DUE_TODAY")?"today":"in "+type.substring(0,type.indexOf('_'))+" day(s)"))+" (due "+req.getDueDate()+").";
-        var app=applications.findById(req.getApplicationId()).orElse(null);var beneficiary=app==null?null:beneficiaries.findById(app.getBeneficiaryId()).orElse(null);
-        ComplianceReminderLog logEntry=reminderLogs.saveAndFlush(ComplianceReminderLog.builder().requirementId(req.getId()).reminderType(type).scheduledDate(scheduled).sentAt(LocalDateTime.now(clock)).message(message).recipient(beneficiary==null?null:beneficiary.getId().toString()).deliveryStatus(beneficiary==null?"FAILED":"IN_APP_QUEUED").deliveryAttemptCount(beneficiary==null?1:0).lastDeliveryAttemptAt(beneficiary==null?LocalDateTime.now(clock):null).failureReason(beneficiary==null?"Beneficiary record is unavailable":null).build());
-        if(beneficiary!=null){notifications.save(BeneficiaryNotification.builder().applicationId(req.getApplicationId()).beneficiaryId(beneficiary.getId()).recipientPhone(beneficiary.getPhone()).templateCode("COMPLIANCE_"+type).messageBody(message).status(NotificationStatus.QUEUED).build());}
+        var logEntry = reminderLogs.saveAndFlush(ComplianceReminderLog.builder()
+                .requirementId(req.getId()).reminderType(type).scheduledDate(scheduled)
+                .sentAt(LocalDateTime.now(clock)).message(message)
+                .deliveryStatus("FAILED").deliveryAttemptCount(1)
+                .lastDeliveryAttemptAt(LocalDateTime.now(clock)).build());
+        var recipient = delivery.deliver(req.getApplicationId(), type, message);
+        if (recipient.isPresent()) {
+            logEntry.setRecipient(recipient.get().toString());
+            logEntry.setDeliveryStatus("IN_APP_QUEUED");
+        } else {
+            logEntry.setFailureReason("Beneficiary record is unavailable");
+        }
         audit.record(null,"COMPLIANCE_REMINDER_GENERATED","COMPLIANCE_REMINDER",logEntry.getId(),req.getApplicationId(),null,logEntry.getDeliveryStatus(),"requirement="+req.getId()+"; type="+type+"; dueDate="+req.getDueDate());
-        if(beneficiary!=null)log.info("Created persistent in-app compliance reminder type={} requirement={}",type,req.getId());
+        if(recipient.isPresent())log.info("Created persistent in-app compliance reminder type={} requirement={}",type,req.getId());
         return 1;
     }
 }

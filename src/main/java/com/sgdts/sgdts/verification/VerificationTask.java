@@ -64,6 +64,11 @@ public class VerificationTask {
     @Builder.Default
     private EscalationLevel escalationLevel = EscalationLevel.NONE;
 
+    private LocalDateTime escalatedAt;
+    private LocalDateTime escalationAcknowledgedAt;
+    private String escalationOriginalAssignee;
+    private String escalatedTo;
+
     /**
      * Audit trail of escalation events: "LEVEL:ISO-timestamp:reason".
      */

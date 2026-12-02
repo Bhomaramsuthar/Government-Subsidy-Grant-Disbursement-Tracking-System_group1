@@ -51,9 +51,10 @@ class ApplicationDocumentServiceTest {
     @Test void storesPdfChecksumAndIdentityFromSession() throws Exception {
         byte[] bytes="%PDF-1.7\nevidence".getBytes(StandardCharsets.UTF_8);
         var saved=service.upload(applicationId,"Identity proof","front page",file("identity.pdf","application/pdf",bytes),actor,null);
-        assertThat(saved.sha256()).isEqualTo(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        assertThat(saved.sha256()).isNull();
         assertThat(saved.versionNumber()).isEqualTo(1);
-        verify(documentRepository).save(argThat(d->d.getUploadedBy().equals(beneficiaryId.toString())&&d.isCurrentVersion()));
+        verify(documentRepository).save(argThat(d->d.getUploadedBy().equals(beneficiaryId.toString())&&d.isCurrentVersion()&&checksum.equals(d.getSha256())));
         verify(audit).record(eq(actor),eq("DOCUMENT_UPLOADED"),eq("APPLICATION_DOCUMENT"),any(),eq(applicationId),any(),eq("SUCCESS"),contains("version=1"));
     }
 

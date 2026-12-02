@@ -16,6 +16,7 @@ public class OfficerNotification {
     @Column(nullable=false) private UUID applicationId;
     @Column(nullable=false) private UUID taskId;
     @Column(nullable=false) @Builder.Default private boolean read=false;
+    private LocalDateTime readAt;
     @Column(nullable=false,updatable=false) private LocalDateTime createdAt;
     @PrePersist void created(){createdAt=LocalDateTime.now();}
 }

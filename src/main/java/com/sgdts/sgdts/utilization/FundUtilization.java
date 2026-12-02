@@ -51,6 +51,11 @@ public class FundUtilization {
     private UtilizationVerificationStatus verificationStatus = UtilizationVerificationStatus.PENDING;
 
     private String recordedBy;
+    private UUID evidenceDocumentId;
+    private String reviewedBy;
+    private LocalDateTime reviewedAt;
+    @Column(length = 1000)
+    private String reviewReason;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

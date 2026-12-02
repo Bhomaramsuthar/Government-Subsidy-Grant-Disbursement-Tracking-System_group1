@@ -39,8 +39,8 @@ public class ApplicationWorkflowCoordinator {
                 log.info("Application id={} is INELIGIBLE; verification workflow not created", event.applicationId());
             }
         } catch (Exception e) {
-            log.error("Error during automated post-submission workflow for application id={}: {}",
-                    event.applicationId(), e.getMessage(), e);
+            log.error("event=application_routing applicationId={} outcome=FAILED errorType={}",
+                    event.applicationId(), e.getClass().getSimpleName());
         }
     }
 }

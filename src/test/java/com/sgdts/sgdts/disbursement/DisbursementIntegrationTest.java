@@ -1,10 +1,7 @@
 package com.sgdts.sgdts.disbursement;
 
 import com.sgdts.sgdts.analytics.AnalyticsService;
-import com.sgdts.sgdts.analytics.dto.DisbursementAnalyticsResponse;
-import com.sgdts.sgdts.analytics.dto.RegionalAnalyticsResponse;
-import com.sgdts.sgdts.analytics.dto.SchemeAnalyticsResponse;
-import com.sgdts.sgdts.analytics.dto.UtilizationAnalyticsResponse;
+import com.sgdts.sgdts.analytics.dto.AnalyticsFilter;
 import com.sgdts.sgdts.application.ApplicationService;
 import com.sgdts.sgdts.application.ApplicationStatus;
 import com.sgdts.sgdts.application.GrantApplication;
@@ -56,6 +53,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class DisbursementIntegrationTest {
 
     @Autowired PaymentBatchService payments;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired com.sgdts.sgdts.verification.OfficerProfileRepository officerProfiles;
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
     @Autowired com.sgdts.sgdts.audit.OperationalAuditRepository audit;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean MockPaymentGateway gateway;
@@ -310,8 +309,34 @@ class DisbursementIntegrationTest {
                 .description("Purchased solar inverter and submersible pump")
                 .recordedBy("BENEFICIARY")
                 .build();
-        FundUtilizationResponse utilResp = utilizationService.recordUtilization(utilReq);
-        assertThat(utilResp.getUtilizationPercentage()).isEqualTo(87.5);
+        var owner = new com.sgdts.sgdts.security.AccountPrincipal(UUID.randomUUID(), "beneficiary@example.test",
+                com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY, null, beneficiary.getId());
+        utilReq.setAmountDisbursed(new BigDecimal("999999.00"));
+        FundUtilizationResponse utilResp = utilizationService.submit(utilReq, owner);
+        assertThat(utilResp.getUtilizationPercentage()).isEqualByComparingTo("87.5");
+        assertThat(utilResp.getAmountDisbursed()).isEqualByComparingTo("40000");
+        assertThatThrownBy(() -> utilizationService.decide(utilResp.getId(), true, "Reviewed", owner))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        var adminActor = new com.sgdts.sgdts.security.AccountPrincipal(UUID.randomUUID(), "admin@example.test",
+                com.sgdts.sgdts.security.SgdtsRole.ADMINISTRATOR, null, null);
+        assertThatThrownBy(() -> utilizationService.decide(utilResp.getId(), true, "Reviewed", adminActor))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        var approved = utilizationService.decide(utilResp.getId(), true, "Receipts reconciled", finance);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/utilization?status=VERIFIED").with(as(finance)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.data.content[0].stageRemainingBalance").value(5000));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/v1/compliance/monitoring").with(as(adminActor)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.data.remindersEnabled").value(true));
+        assertThat(approved.getReviewedBy()).isEqualTo(finance.officerId());
+        assertThat(approved.getAmountDisbursed()).isEqualByComparingTo("40000");
+        assertThat(audit.findByResourceTypeAndResourceIdOrderByOccurredAtDesc("FUND_UTILIZATION", approved.getId(),
+                org.springframework.data.domain.Pageable.unpaged()).getContent()).extracting("action")
+                .containsExactly("UTILIZATION_APPROVED", "UTILIZATION_SUBMITTED");
 
         // 14. Check Utilization Summary
         UtilizationSummaryResponse summary = utilizationService.getSummary(approvedApp.getId());
@@ -319,22 +344,73 @@ class DisbursementIntegrationTest {
         assertThat(summary.getTotalUtilized()).isEqualTo(new BigDecimal("35000.00"));
 
         // 15. Check Analytics
-        DisbursementAnalyticsResponse disbAnalytics = analyticsService.getDisbursementAnalytics(scheme.getId(), null, null);
-        assertThat(disbAnalytics.getTotalApplications()).isGreaterThanOrEqualTo(1);
-        assertThat(disbAnalytics.getApprovedApplications()).isGreaterThanOrEqualTo(1);
-        assertThat(disbAnalytics.getTotalSanctionedAmount()).isGreaterThanOrEqualTo(new BigDecimal("100000.00"));
-        assertThat(disbAnalytics.getTotalDisbursedAmount()).isGreaterThanOrEqualTo(new BigDecimal("40000.00"));
+        var analyticsAdmin = new com.sgdts.sgdts.security.AccountPrincipal(UUID.randomUUID(), "reports@example.gov",
+                com.sgdts.sgdts.security.SgdtsRole.ADMINISTRATOR, null, null);
+        var filters = new AnalyticsFilter(null, null, "Maharashtra", null, List.of(scheme.getId()), null, null, null);
+        var overdueDate = LocalDate.now().minusDays(5);
+        UUID overdueId = UUID.randomUUID();
+        jdbc.update("""
+                insert into compliance_requirements
+                (id, application_id, scheme_id, beneficiary_id, scheme_config_version, requirement_type, due_date,
+                 status, mandatory, created_at, updated_at)
+                values (?,?,?,?,1,'OTHER',?,'PENDING',true,current_timestamp,current_timestamp)
+                """, overdueId, approvedApp.getId(), scheme.getId(), beneficiary.getId(), overdueDate);
+        jdbc.update("""
+                insert into non_compliance_flags (id,application_id,requirement_id,severity,status,created_at)
+                values (?,?,?,'HIGH','OPEN',current_timestamp)
+                """, UUID.randomUUID(), approvedApp.getId(), overdueId);
+        jdbc.update("""
+                insert into non_compliance_flags (id,application_id,requirement_id,severity,status,created_at,resolved_at)
+                values (?,?,?,'MEDIUM','RESOLVED',current_timestamp,current_timestamp)
+                """, UUID.randomUUID(), approvedApp.getId(), overdueId);
+        var report = analyticsService.report(filters, analyticsAdmin);
+        assertThat(report.summary().value("applications")).isEqualByComparingTo("1");
+        assertThat(report.summary().value("approved")).isEqualByComparingTo("1");
+        assertThat(report.summary().value("sanctioned")).isEqualByComparingTo("100000.00");
+        assertThat(report.summary().value("disbursed")).isEqualByComparingTo("40000.00");
+        assertThat(report.summary().value("utilized")).isEqualByComparingTo("35000.00");
+        assertThat(report.summary().value("utilization_percentage")).isEqualByComparingTo("87.50");
+        assertThat(report.regions()).extracting(row -> row.key()).containsExactly("pune");
+        assertThat(report.schemes()).extracting(row -> row.key()).containsExactly(scheme.getId().toString());
 
-        UtilizationAnalyticsResponse utilAnalytics = analyticsService.getUtilizationAnalytics(approvedApp.getId());
-        assertThat(utilAnalytics.getTotalDisbursed()).isGreaterThanOrEqualTo(new BigDecimal("40000.00"));
-        assertThat(utilAnalytics.getTotalUtilized()).isEqualTo(new BigDecimal("35000.00"));
+        assertThat(report.summary().value("compliance_overdue")).isEqualByComparingTo("1");
+        assertThat(report.summary().value("severity_high")).isEqualByComparingTo("1");
+        assertThat(report.summary().value("severity_medium")).isEqualByComparingTo("0");
+        assertThat(report.summary().value("flag_resolution_percentage")).isEqualByComparingTo("50.00");
+        assertThat(report.summary().value("approval_percentage")).isEqualByComparingTo("100.00");
+        var excluded = new AnalyticsFilter(null, LocalDate.of(2000, 1, 1), null, null, List.of(scheme.getId()), null, null, null);
+        assertThat(analyticsService.report(excluded, analyticsAdmin).summary().value("utilization_percentage"))
+                .isEqualByComparingTo("0.00");
+        var beneficiaryActor = new com.sgdts.sgdts.security.AccountPrincipal(UUID.randomUUID(), "beneficiary@example.gov",
+                com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY, null, beneficiary.getId());
+        assertThatThrownBy(() -> analyticsService.report(filters, beneficiaryActor))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
 
-        List<RegionalAnalyticsResponse> regional = analyticsService.getRegionalAnalytics("Maharashtra", null, null);
-        assertThat(regional).isNotEmpty();
-        assertThat(regional.get(0).getState()).isEqualTo("Maharashtra");
-
-        List<SchemeAnalyticsResponse> schemeAnalytics = analyticsService.getSchemeAnalytics();
-        assertThat(schemeAnalytics).isNotEmpty();
+        officerProfiles.save(com.sgdts.sgdts.verification.OfficerProfile.builder()
+                .officerId("PHASE8-DISTRICT").displayName("District test officer")
+                .officerType(com.sgdts.sgdts.verification.OfficerType.DISTRICT_NODAL)
+                .stateCode("MH").districtCode("PUN").build());
+        jdbc.update("insert into analytics_jurisdictions (id,state_code,district_code,state_name,district_name) values (?,?,?,?,?)",
+                UUID.randomUUID(), "MH", "PUN", "Maharashtra", "Pune");
+        var districtActor = new com.sgdts.sgdts.security.AccountPrincipal(UUID.randomUUID(), "district@example.gov",
+                com.sgdts.sgdts.security.SgdtsRole.DISTRICT_OFFICER, "PHASE8-DISTRICT", null);
+        assertThat(analyticsService.report(filters, districtActor).summary().value("applications")).isEqualByComparingTo("1");
+        var otherDistrict = new AnalyticsFilter(null, null, "Maharashtra", "Mumbai", List.of(scheme.getId()), null, null, null);
+        assertThatThrownBy(() -> analyticsService.report(otherDistrict, districtActor))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        var csv = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/analytics/report.csv");
+        mvc.perform(csv.param("state", "Maharashtra").param("schemeId", scheme.getId().toString()).with(as(analyticsAdmin)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
+                        .contains("Maharashtra", scheme.getId().toString(), "\"utilized\",\"35000.00\""));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/analytics/report.csv")
+                        .with(as(beneficiaryActor)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/analytics/details")
+                        .param("schemeId", scheme.getId().toString()).param("type", "SANCTIONS").param("size", "1")
+                        .with(as(analyticsAdmin)))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.entries.length()").value(1));
 
         disbursementService.prepareStage(stage2.getId());
         disbursementService.prepareStage(stage3.getId());
@@ -364,6 +440,11 @@ class DisbursementIntegrationTest {
         assertThat(partial.status()).isEqualTo(PaymentBatchStatus.PARTIALLY_FAILED);
         assertThat(partial.successfulAmount()).isEqualByComparingTo("20000");
         assertThat(partial.failedAmount()).isEqualByComparingTo("30000");
+        var partialReport = analyticsService.report(filters, analyticsAdmin).summary();
+        assertThat(partialReport.value("disbursed")).isEqualByComparingTo("60000.00");
+        assertThat(partialReport.value("failed_payment_amount")).isEqualByComparingTo("30000.00");
+        assertThat(partialReport.value("successful_payment_amount")).isEqualByComparingTo("60000.00");
+        assertThat(partialReport.value("utilized")).isEqualByComparingTo("35000.00");
         assertThat(utilizationService.listByStage(stage2.getId())).hasSize(1);
         assertThat(utilizationService.listByStage(stage3.getId())).isEmpty();
         assertThat(payments.retry(declined.id()).status()).isEqualTo(PaymentBatchStatus.COMPLETED);
@@ -383,6 +464,33 @@ class DisbursementIntegrationTest {
                 org.springframework.data.domain.Pageable.unpaged()).getContent()).extracting("action")
                 .contains("STAGE_CREATED","STAGE_READY","PAYMENT_FAILED","PAYMENT_RETRY","PAYMENT_SUCCESS","DUPLICATE_PAYMENT");
         assertThat(completedPlan.getPlanStatus()).isEqualTo(DisbursementStatus.COMPLETED);
+
+        var submitTogether = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<Boolean> submitExpense = () -> {
+            submitTogether.await();
+            var expense = RecordUtilizationRequest.builder().applicationId(approvedApp.getId())
+                    .disbursementStageId(stage2.getId()).amountUtilized(new BigDecimal("15000.00"))
+                    .utilizationDate(LocalDate.now()).category("EQUIPMENT").build();
+            try {
+                utilizationService.submit(expense, owner);
+                return true;
+            } catch (BusinessException overBudget) {
+                assertThat(overBudget).hasMessageContaining("Cumulative utilization");
+                return false;
+            }
+        };
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(submitExpense);
+            var second = pool.submit(submitExpense);
+            submitTogether.countDown();
+            assertThat(List.of(first.get(10, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+        }
+        var expense = utilizationService.listByStage(stage2.getId()).stream()
+                .filter(item -> "EQUIPMENT".equals(item.getCategory())).findFirst().orElseThrow();
+        var rejected = utilizationService.decide(expense.getId(), false, "Invoice mismatch", finance);
+        assertThat(rejected.getReviewReason()).isEqualTo("Invoice mismatch");
+        assertThat(submitExpense.call()).isTrue();
     }
     private org.springframework.test.web.servlet.request.RequestPostProcessor as(com.sgdts.sgdts.security.AccountPrincipal actor) {
         var authentication = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(actor, null,

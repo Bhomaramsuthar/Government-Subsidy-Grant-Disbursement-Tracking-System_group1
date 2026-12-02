@@ -12,6 +12,9 @@ import java.util.UUID;
 
 @Repository
 public interface VerificationTaskRepository extends JpaRepository<VerificationTask, UUID> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select t from VerificationTask t where t.id = :id")
+    Optional<VerificationTask> lockById(UUID id);
 
     @org.springframework.data.jpa.repository.Query(value="""
         select t from VerificationTask t
@@ -94,7 +97,14 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
     Optional<VerificationTask> findByWorkflowIdAndStage(UUID workflowId, VerificationStage stage);
 
     /** Used by the escalation service to find overdue pending tasks. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<VerificationTask> findByStatusAndDueAtBefore(TaskStatus status, LocalDateTime cutoff);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    List<VerificationTask> findByStatusAndEscalationLevelInAndEscalatedAtBefore(
+            TaskStatus status, List<EscalationLevel> levels, LocalDateTime cutoff);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<VerificationTask> findByStatusInAndDueAtBetween(List<TaskStatus> statuses,LocalDateTime from,LocalDateTime to);
 
     Page<VerificationTask> findByAssignedOfficerIdAndStatus(String officerId, TaskStatus status, Pageable pageable);

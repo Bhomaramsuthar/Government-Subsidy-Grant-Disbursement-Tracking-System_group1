@@ -16,6 +16,7 @@ export interface ApplicationResponse {
   schemeId: string
   schemeConfigVersion: number
   requestedAmount: number
+  draftEligibilityData?: string
   status: ApplicationStatus
   submittedAt?: string
   eligibilityAssessmentId?: string

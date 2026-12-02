@@ -98,10 +98,26 @@ class ComplianceServiceTest {
         var outstanding = ComplianceRequirement.builder().applicationId(applicationId).templateId(second.getId())
                 .mandatory(true).status(ComplianceStatus.PENDING).build();
         when(requirements.findByStageIdAndMandatoryTrue(stageId))
-                .thenReturn(List.of(requirement)).thenReturn(List.of(requirement, outstanding));
+                .thenReturn(List.of(requirement));
         assertThat(service.isStageComplianceMet(stageId)).isFalse();
+        assertThat(service.stageComplianceBlockers(stageId)).singleElement()
+                .satisfies(blocker -> {
+                    assertThat(blocker.templateId()).isEqualTo(second.getId());
+                    assertThat(blocker.status()).isEqualTo("MISSING");
+                });
+
+        var optional = ComplianceRequirement.builder().applicationId(applicationId)
+                .mandatory(false).status(ComplianceStatus.PENDING).build();
+        when(requirements.findByApplicationIdAndStageNameIgnoreCase(applicationId, "Installation"))
+                .thenReturn(List.of(optional));
+        when(requirements.findByStageIdAndMandatoryTrue(stageId)).thenReturn(List.of(requirement, outstanding));
         assertThat(service.isStageComplianceMet(stageId)).isFalse();
+        outstanding.setStatus(ComplianceStatus.REJECTED);
+        assertThat(service.stageComplianceBlockers(stageId)).singleElement()
+                .satisfies(blocker -> assertThat(blocker.status()).isEqualTo("REJECTED"));
         outstanding.setStatus(ComplianceStatus.WAIVED);
+        assertThat(service.isStageComplianceMet(stageId)).isTrue();
+        outstanding.setStatus(ComplianceStatus.VERIFIED);
         assertThat(service.isStageComplianceMet(stageId)).isTrue();
     }
 

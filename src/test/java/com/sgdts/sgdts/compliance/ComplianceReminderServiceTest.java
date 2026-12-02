@@ -26,7 +26,7 @@ class ComplianceReminderServiceTest {
     Clock clock=Clock.fixed(Instant.parse("2026-11-10T10:00:00Z"),ZoneId.of("Asia/Kolkata"));
     ComplianceReminderService service;
 
-    @BeforeEach void setup(){service=new ComplianceReminderService(requirements,logs,applications,beneficiaries,notifications,audit,clock);}
+    @BeforeEach void setup(){service=new ComplianceReminderService(requirements,logs,new InAppComplianceReminderDelivery(applications,beneficiaries,notifications),audit,clock);}
 
     @Test void createsSevenDayDueTodayAndOverdueRecordsWithDistinctIdempotencyDates(){
         var seven=requirement(LocalDate.now(clock).plusDays(7));
@@ -75,6 +75,17 @@ class ComplianceReminderServiceTest {
         assertThat(failed.getDeliveryStatus()).isEqualTo("IN_APP_QUEUED");
         verify(notifications).save(any());
         verify(logs, never()).saveAndFlush(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 3})
+    void createsAdvanceReminders(int days) {
+        var req = requirement(LocalDate.now(clock).plusDays(days));
+        when(requirements.findByDueDateAndStatusNotIn(any(LocalDate.class), anyCollection()))
+                .thenAnswer(invocation -> req.getDueDate().equals(invocation.getArgument(0)) ? List.of(req) : List.of());
+        when(logs.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        assertThat(service.processReminders()).isEqualTo(1);
+        verify(logs).saveAndFlush(argThat(log -> log.getReminderType().equals(days + "_DAYS_BEFORE")));
     }
 
     private ComplianceRequirement requirement(LocalDate date){return ComplianceRequirement.builder().id(UUID.randomUUID()).applicationId(UUID.randomUUID()).title("Supporting evidence").description("Supporting evidence").dueDate(date).status(ComplianceStatus.PENDING).build();}

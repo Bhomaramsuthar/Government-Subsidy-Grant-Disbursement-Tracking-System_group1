@@ -15,7 +15,7 @@ public class UtilizationSummaryResponse {
 
     private BigDecimal totalDisbursed;
     private BigDecimal totalUtilized;
-    private double utilizationPercentage;
+    private BigDecimal utilizationPercentage;
     private BigDecimal pendingUtilization;
     private long recordCount;
 }

@@ -16,13 +16,30 @@ import org.springframework.stereotype.Component;
 public class EscalationScheduler {
 
     private final EscalationService escalationService;
+    @lombok.Getter private volatile String lastOutcome = "NOT_RUN";
 
     /** Runs every hour (3 600 000 ms). Adjust via application properties if needed. */
     @Scheduled(fixedDelayString = "${sgdts.escalation.interval-ms:3600000}")
     public void runEscalation() {
-        log.debug("Escalation scheduler triggered");
-        int reminders=escalationService.notifyUpcomingDeadlines(java.time.LocalDateTime.now());
-        int count = escalationService.escalateOverdueTasks();
-        log.info("Escalation scheduler completed: {} task(s) escalated, {} deadline reminder(s) recorded", count,reminders);
+        org.slf4j.MDC.put("correlationId", java.util.UUID.randomUUID().toString());
+        boolean failed = false;
+        try {
+            try {
+                escalationService.escalateOverdueTasks();
+            } catch (RuntimeException e) {
+                failed = true;
+                log.error("event=verification_escalation outcome=FAILED errorType={}", e.getClass().getSimpleName());
+            }
+            try {
+                int reminders = escalationService.notifyUpcomingDeadlines(java.time.LocalDateTime.now());
+                if (reminders > 0) log.info("event=verification_deadline_reminder outcome=SUCCESS created={}", reminders);
+            } catch (RuntimeException e) {
+                failed = true;
+                log.error("event=verification_deadline_reminder outcome=FAILED errorType={}", e.getClass().getSimpleName());
+            }
+        } finally {
+            lastOutcome = failed ? "FAILED" : "SUCCESS";
+            org.slf4j.MDC.remove("correlationId");
+        }
     }
 }

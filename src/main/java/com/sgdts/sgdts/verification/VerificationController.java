@@ -50,8 +50,8 @@ public class VerificationController {
     public ResponseEntity<ApiResponse<PagedResponse<TaskResponse>>> getPendingTasks(
             @AuthenticationPrincipal AccountPrincipal principal,
             @RequestParam(required = false) String officerId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+            @RequestParam(defaultValue = "20") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size) {
         Pageable pageable = PageRequest.of(page, size);
         Page<TaskResponse> result = verificationService.officerTasks(resolveOfficerId(principal, officerId),principal.role(),true,pageable);
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(result)));
@@ -62,8 +62,8 @@ public class VerificationController {
     public ResponseEntity<ApiResponse<PagedResponse<TaskResponse>>> getTaskHistory(
             @AuthenticationPrincipal AccountPrincipal principal,
             @RequestParam(required = false) String officerId,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size) {
+            @RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+            @RequestParam(defaultValue = "50") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size) {
         Pageable pageable = PageRequest.of(page, size, org.springframework.data.domain.Sort.by(
                 org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(verificationService.officerTasks(resolveOfficerId(principal, officerId),principal.role(),false,pageable))));

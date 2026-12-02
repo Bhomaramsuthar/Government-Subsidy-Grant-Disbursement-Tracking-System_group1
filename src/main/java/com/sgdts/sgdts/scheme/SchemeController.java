@@ -22,6 +22,8 @@ import java.util.UUID;
 public class SchemeController {
 
     private final SchemeService schemeService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.sgdts.sgdts.application.ApplicationRepository applications;
 
     @PostMapping
     public ResponseEntity<ApiResponse<SchemeResponse>> createScheme(
@@ -32,17 +34,32 @@ public class SchemeController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<SchemeResponse>> getScheme(@PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success(schemeService.getScheme(id)));
+    public ResponseEntity<ApiResponse<SchemeResponse>> getScheme(@PathVariable UUID id,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.sgdts.sgdts.security.AccountPrincipal actor) {
+        var scheme = schemeService.getScheme(id);
+        if (isBeneficiary(actor)) {
+            if (scheme.getStatus() != SchemeStatus.ACTIVE && !applications.existsByBeneficiaryIdAndSchemeId(actor.beneficiaryId(), id)) {
+                throw new com.sgdts.sgdts.common.NotFoundException("Scheme", id);
+            }
+            redactScheme(scheme);
+        }
+        return ResponseEntity.ok(ApiResponse.success(scheme));
     }
 
     @GetMapping
     public ResponseEntity<ApiResponse<PagedResponse<SchemeResponse>>> listSchemes(
             @RequestParam(required = false) SchemeStatus status,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+            @RequestParam(defaultValue = "20") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size,
+            @RequestParam(required = false, name = "q") String query,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.sgdts.sgdts.security.AccountPrincipal actor) {
+        if (page < 0 || size < 1 || size > 100 || (query != null && query.length() > 160)) {
+            throw new com.sgdts.sgdts.common.BusinessException("Invalid scheme page or search term");
+        }
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
-        Page<SchemeResponse> result = schemeService.listSchemes(status, pageable);
+        Page<SchemeResponse> result = isBeneficiary(actor)
+                ? schemeService.searchActiveSchemes(query, pageable) : schemeService.listSchemes(status, pageable);
+        if (isBeneficiary(actor)) result = result.map(this::redactScheme);
         return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(result)));
     }
 
@@ -54,7 +71,9 @@ public class SchemeController {
     }
 
     @GetMapping("/{id}/criteria")
-    public ResponseEntity<ApiResponse<List<CriterionDto>>> getCriteria(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<List<CriterionDto>>> getCriteria(@PathVariable UUID id,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal com.sgdts.sgdts.security.AccountPrincipal actor) {
+        if (isBeneficiary(actor)) return ResponseEntity.ok(ApiResponse.success(getScheme(id, actor).getBody().getData().getCriteria()));
         return ResponseEntity.ok(ApiResponse.success(schemeService.getCriteria(id)));
     }
 
@@ -75,6 +94,16 @@ public class SchemeController {
             @PathVariable UUID id,
             @RequestBody List<RoutingRuleDto> rules) {
         return ResponseEntity.ok(ApiResponse.success("Scheme routing rules updated", schemeService.updateRoutingRules(id, rules)));
+    }
+
+    private boolean isBeneficiary(com.sgdts.sgdts.security.AccountPrincipal actor) {
+        return actor != null && actor.role() == com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY;
+    }
+
+    private SchemeResponse redactScheme(SchemeResponse scheme) {
+        scheme.setRoutingRules(List.of());
+        scheme.getCriteria().forEach(criterion -> criterion.setWeight(null));
+        return scheme;
     }
 
     @PostMapping("/{id}/activate")

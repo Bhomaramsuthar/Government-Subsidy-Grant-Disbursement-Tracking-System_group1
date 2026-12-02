@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import type { BeneficiaryResponse } from '@/types/beneficiary'
 import { DEMO_BENEFICIARIES } from '@/lib/demoData'
 import axios from 'axios'
+import { apiClient } from '@/api/client'
+import { useQueryClient } from '@tanstack/react-query'
 
 export type UserRole = 'ADMIN' | 'OFFICER' | 'BENEFICIARY'
 export type BackendRole = 'ADMINISTRATOR' | 'FIELD_OFFICER' | 'FIELD_VERIFICATION_OFFICER' | 'DISTRICT_OFFICER' | 'SANCTIONING_OFFICER' | 'FINANCE_OFFICER' | 'BENEFICIARY' | 'AUDITOR'
@@ -27,6 +29,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const authTransport = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '' })
 
 const STORAGE_KEY_ROLE = 'sgdts_demo_role'
 const STORAGE_KEY_OFFICER = 'sgdts_demo_officer'
@@ -38,6 +41,7 @@ const STORAGE_KEY_SESSION_USER = 'sgdts_session_user'
 type LoginResponse = { success: boolean; data: { accessToken: string; expiresAt: string; user: AuthenticatedIdentity }; message?: string }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const cache = useQueryClient()
   const [role, setRoleState] = useState<UserRole>(() => {
     return (localStorage.getItem(STORAGE_KEY_ROLE) as UserRole) || 'ADMIN'
   })
@@ -59,15 +63,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentBeneficiary, setCurrentBeneficiary] = useState<BeneficiaryResponse | null>(() => DEMO_BENEFICIARIES[0])
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
   const [sessionUser, setSessionUser] = useState<AuthenticatedIdentity | null>(() => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY_SESSION_USER) || 'null') as AuthenticatedIdentity | null } catch { return null }
+    try { return JSON.parse(sessionStorage.getItem(STORAGE_KEY_SESSION_USER) || 'null') as AuthenticatedIdentity | null } catch { return null }
   })
-  const authenticated = Boolean(localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) && sessionUser)
+  const authenticated = Boolean(sessionStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) && sessionUser)
 
   const signIn = async (email: string, password: string) => {
-    const response = await axios.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 15000 })
+    const response = await apiClient.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 15000 })
     const { accessToken, user } = response.data.data
-    localStorage.setItem(STORAGE_KEY_ACCESS_TOKEN, accessToken)
-    localStorage.setItem(STORAGE_KEY_SESSION_USER, JSON.stringify(user))
+    cache.clear()
+    setCurrentBeneficiary(null)
+    sessionStorage.setItem(STORAGE_KEY_ACCESS_TOKEN, accessToken)
+    sessionStorage.setItem(STORAGE_KEY_SESSION_USER, JSON.stringify(user))
     setSessionUser(user)
     setOfficerIdState(user.officerId || '')
     setRoleState(user.role === 'ADMINISTRATOR' ? 'ADMIN' : user.role === 'BENEFICIARY' ? 'BENEFICIARY' : 'OFFICER')
@@ -77,16 +83,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   const signOut = async () => {
-    const token = localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN)
-    if (token) { try { await axios.post('/api/v1/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000 }) } catch { /* Session expiry still clears the local credential. */ } }
-    localStorage.removeItem(STORAGE_KEY_ACCESS_TOKEN)
-    localStorage.removeItem(STORAGE_KEY_SESSION_USER)
+    const token = sessionStorage.getItem(STORAGE_KEY_ACCESS_TOKEN)
+    if (token) { try { await authTransport.post('/api/v1/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000 }) } catch { /* Session expiry still clears the local credential. */ } }
+    sessionStorage.removeItem(STORAGE_KEY_ACCESS_TOKEN)
+    sessionStorage.removeItem(STORAGE_KEY_SESSION_USER)
     setSessionUser(null)
+    setCurrentBeneficiary(null)
+    cache.clear()
   }
 
   const checkBackendStatus = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await axios.get('/actuator/health', { timeout: 2000 })
+      const res = await authTransport.get('/actuator/health', { timeout: 2000 })
       const isUp = res.status === 200
       setBackendOnline(isUp)
       return isUp
@@ -134,13 +142,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider
       value={{
-        role,
+        role: isDemoDataMode || !sessionUser ? role : sessionUser.role === 'ADMINISTRATOR' ? 'ADMIN'
+          : sessionUser.role === 'BENEFICIARY' ? 'BENEFICIARY' : 'OFFICER',
         setRole,
-        officerId,
+        officerId: isDemoDataMode ? officerId : sessionUser?.officerId || '',
         setOfficerId,
-        beneficiaryId,
+        beneficiaryId: isDemoDataMode ? beneficiaryId : sessionUser?.beneficiaryId || '',
         setBeneficiaryId,
-        currentBeneficiary,
+        currentBeneficiary: isDemoDataMode || currentBeneficiary?.id === sessionUser?.beneficiaryId ? currentBeneficiary : null,
         setCurrentBeneficiary,
         isDemoDataMode,
         setIsDemoDataMode,

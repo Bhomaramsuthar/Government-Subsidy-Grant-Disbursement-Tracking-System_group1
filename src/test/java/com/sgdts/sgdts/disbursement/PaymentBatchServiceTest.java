@@ -30,6 +30,7 @@ class PaymentBatchServiceTest {
  @Mock PaymentGateway gateway;
  @Mock PaymentAudit audit;
  @Mock com.sgdts.sgdts.verification.SanctionOrderRepository orders;
+ @Mock com.sgdts.sgdts.notification.BeneficiaryNotificationService beneficiaryNotices;
  @InjectMocks PaymentBatchService service;
 
  @Test void successfulMockPaymentDisbursesStageAndCreatesUtilization(){
@@ -59,6 +60,7 @@ class PaymentBatchServiceTest {
   assertEquals(PaymentJobStatus.SUCCESS,response.payments().getFirst().status());
   assertEquals("INTERNAL-TEST",response.payments().getFirst().transactionReference());
   assertEquals(DisbursementStageStatus.DISBURSED,stage.getStatus());
+  verify(beneficiaryNotices).queuePortalNotice(eq(appId), eq("INTERNAL_PAYMENT_SUCCESS"), anyString());
   verify(utilization).recordStageDisbursement(appId,stageId,new BigDecimal("25000.00"));
  }
 

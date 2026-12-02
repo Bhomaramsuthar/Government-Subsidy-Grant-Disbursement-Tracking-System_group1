@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Outlet, Navigate } from 'react-router-dom'
+import { Outlet, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { DemoRoleBar } from './DemoRoleBar'
 import { Topbar } from './Topbar'
@@ -8,6 +8,8 @@ import { Menu, X } from 'lucide-react'
 
 export const AppLayout: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const { pathname } = useLocation()
+  React.useEffect(() => setMobileMenuOpen(false), [pathname])
   const { isDemoDataMode, authenticated } = useAuth()
   if (!isDemoDataMode && !authenticated) return <Navigate to="/login" replace />
 
@@ -23,6 +25,8 @@ export const AppLayout: React.FC = () => {
       <div className="md:hidden bg-slate-800 text-white px-4 py-2 flex items-center justify-between border-b border-slate-700">
         <span className="text-xs font-medium text-slate-300">Navigation Menu</span>
         <button
+          aria-label={mobileMenuOpen ? 'Close navigation' : 'Open navigation'}
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           className="p-1 rounded text-slate-300 hover:text-white"
         >

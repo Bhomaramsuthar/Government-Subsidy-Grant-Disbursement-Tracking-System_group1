@@ -42,6 +42,9 @@ public class OfficerWorkspaceService {
     private final DocumentFileValidator fileValidator;
     private final DocumentAccessService documentAccess;
     private final SanctionOrderRepository sanctionOrders;
+    private final BeneficiaryClarificationService clarifications;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sgdts.sgdts.audit.OperationalAuditService operationalAudit;
 
     @Transactional(readOnly=true)
     public Page<QueueItem> queue(AccountPrincipal actor, String status, String applicationRef, String beneficiaryName,
@@ -160,7 +163,17 @@ public class OfficerWorkspaceService {
         if(!report.getApplicationId().equals(task.getApplicationId())) throw new AccessDeniedException("The report does not belong to this assigned application");
         if(actor.officerId().equalsIgnoreCase(report.getSubmittedBy())) throw new AccessDeniedException("An officer cannot review their own verification report");
         DistrictReviewDecision decision=reviews.save(DistrictReviewDecision.builder().taskId(taskId).applicationId(task.getApplicationId()).reportId(report.getId()).reviewerOfficerId(actor.officerId()).action(request.action()).reason(request.reason().trim()).build());
-        verificationService.applyDistrictAction(taskId,actor.officerId(),request.action(),request.reason().trim());
+        var next = verificationService.applyDistrictAction(taskId,actor.officerId(),request.action(),request.reason().trim());
+        if (request.action() == DistrictAction.RETURN_FOR_CLARIFICATION || request.action() == DistrictAction.REQUEST_ADDITIONAL_DOCUMENTS
+                || request.action() == DistrictAction.REQUEST_FIELD_VERIFICATION && request.beneficiaryInstructions() != null
+                    && !request.beneficiaryInstructions().isBlank()) {
+            String instructions = request.action() == DistrictAction.REQUEST_ADDITIONAL_DOCUMENTS
+                    ? "Upload additional supporting evidence for this application and explain what it shows."
+                    : "Provide clarification about the details submitted with your application.";
+            clarifications.issue(task, tasks.findById(next.getId()).orElseThrow(), request.action().name(),
+                    request.beneficiaryInstructions() == null || request.beneficiaryInstructions().isBlank()
+                            ? instructions : request.beneficiaryInstructions().trim());
+        }
         audit(task,actor,"DISTRICT_"+request.action().name(),"DISTRICT_REVIEW",decision.getId(),request.reason(),"Recommendation recorded; final sanction decision remains separate");
         tasks.findByWorkflowIdAndStageAndStatusIn(task.getWorkflowId(),VerificationStage.FIELD_VERIFICATION,List.of(TaskStatus.PENDING,TaskStatus.ESCALATED)).stream().filter(t->t.getAssignedOfficerId()!=null).forEach(t->notifications.save(OfficerNotification.builder().officerId(t.getAssignedOfficerId()).eventType(request.action().name()).message("District review requires follow-up on an assigned case").applicationId(task.getApplicationId()).taskId(t.getId()).build()));
         notifications.save(OfficerNotification.builder().officerId(report.getSubmittedBy()).eventType("DISTRICT_DECISION").message("A district recommendation was recorded for your submitted field report").applicationId(task.getApplicationId()).taskId(report.getTaskId()).build());
@@ -199,7 +212,7 @@ public class OfficerWorkspaceService {
         VerificationTask task=requireAssigned(taskId,actor);return audits.findByTaskIdOrderByOccurredAtDesc(task.getId()).stream().map(OfficerWorkspaceService::auditView).toList();
     }
 
-    public NotificationView markNotificationRead(UUID notificationId,AccountPrincipal actor){requireOfficer(actor);OfficerNotification n=notifications.findById(notificationId).orElseThrow(()->new NotFoundException("Officer notification",notificationId));if(!n.getOfficerId().equalsIgnoreCase(actor.officerId()))throw new AccessDeniedException("This notification belongs to another officer");n.setRead(true);n=notifications.save(n);return new NotificationView(n.getId(),n.getEventType(),n.getMessage(),n.getApplicationId(),n.getTaskId(),n.isRead(),n.getCreatedAt());}
+    public NotificationView markNotificationRead(UUID notificationId,AccountPrincipal actor){requireOfficer(actor);OfficerNotification n=notifications.findById(notificationId).orElseThrow(()->new NotFoundException("Officer notification",notificationId));if(!n.getOfficerId().equalsIgnoreCase(actor.officerId()))throw new AccessDeniedException("This notification belongs to another officer");n.setRead(true);if(n.getReadAt()==null)n.setReadAt(LocalDateTime.now());n=notifications.save(n);return new NotificationView(n.getId(),n.getEventType(),n.getMessage(),n.getApplicationId(),n.getTaskId(),n.isRead(),n.getCreatedAt());}
 
     private QueueItem queueItem(VerificationTask t){var a=applications.findById(t.getApplicationId()).orElseThrow();var b=beneficiaries.findById(a.getBeneficiaryId()).orElseThrow();var s=schemes.findById(a.getSchemeId()).orElseThrow();String priority=t.getDueAt()!=null&&t.getDueAt().isBefore(LocalDateTime.now())?"OVERDUE":t.getStatus()==TaskStatus.ESCALATED?"ESCALATED":"NORMAL";return new QueueItem(t.getId(),a.getId(),a.getReferenceNumber(),b.getFullName(),s.getName(),b.getDistrict(),b.getState(),t.getStage(),t.getStatus(),t.getAssignedAt(),t.getDueAt(),priority,a.getSubmittedAt(),a.getRequestedAmount(),assessments.findByApplicationId(a.getId()).map(EligibilityAssessment::getNormalizedScore).orElse(null));}
     private VerificationTask requireTaskRole(UUID id,AccountPrincipal actor,SgdtsRole role){if(actor==null||actor.role()!=role)throw new AccessDeniedException("This officer role is not authorized for the operation");return requireAssigned(id,actor);}
@@ -212,7 +225,11 @@ public class OfficerWorkspaceService {
     private void requireOfficer(AccountPrincipal actor){if(actor==null||actor.officerId()==null||actor.officerId().isBlank()||!isOfficer(actor.role()))throw new AccessDeniedException("An authenticated officer identity is required");}
     private boolean isOfficer(SgdtsRole r){return r==SgdtsRole.FIELD_OFFICER||r==SgdtsRole.FIELD_VERIFICATION_OFFICER||r==SgdtsRole.DISTRICT_OFFICER||r==SgdtsRole.SANCTIONING_OFFICER||r==SgdtsRole.FINANCE_OFFICER;}
     private VerificationTask findTask(UUID id){return tasks.findById(id).orElseThrow(()->new NotFoundException("Verification task",id));}
-    private void audit(VerificationTask t,AccountPrincipal p,String action,String type,UUID resource,String reason,String outcome){audits.save(VerificationAuditEvent.builder().taskId(t.getId()).applicationId(t.getApplicationId()).actorId(p.officerId()==null?p.email():p.officerId()).actorRole(p.role().name()).action(action).resourceType(type).resourceId(resource).reason(reason).outcome(outcome).build());}
+    private void audit(VerificationTask t,AccountPrincipal p,String action,String type,UUID resource,String reason,String outcome){
+        audits.save(VerificationAuditEvent.builder().taskId(t.getId()).applicationId(t.getApplicationId()).actorId(p.officerId()==null?p.email():p.officerId()).actorRole(p.role().name()).action(action).resourceType(type).resourceId(resource).reason(reason).outcome(outcome).build());
+        if (operationalAudit != null) operationalAudit.record(p, action, type, resource, t.getApplicationId(),
+                null, "SUCCESS", null);
+    }
     private void notifyDistrict(VerificationTask task,VerificationReportOutcome outcome){tasks.findByWorkflowIdAndStageAndStatusIn(task.getWorkflowId(),VerificationStage.DISTRICT_REVIEW,List.of(TaskStatus.PENDING,TaskStatus.ESCALATED)).stream().filter(t->t.getAssignedOfficerId()!=null).forEach(t->notifications.save(OfficerNotification.builder().officerId(t.getAssignedOfficerId()).eventType("VERIFICATION_REPORT_SUBMITTED").message("A field verification report is ready for your assigned case: "+outcome).applicationId(task.getApplicationId()).taskId(t.getId()).build()));}
     private void validateEvidenceReferences(UUID taskId,UUID applicationId,String refs){if(refs==null||refs.isBlank())return;Set<UUID> workflowTaskIds=tasks.findByWorkflowIdOrderByCreatedAtAsc(findTask(taskId).getWorkflowId()).stream().map(VerificationTask::getId).collect(java.util.stream.Collectors.toSet());for(String part:refs.split("[,\\n]")){String raw=part.trim();if(raw.isEmpty())continue;UUID id;try{id=UUID.fromString(raw);}catch(IllegalArgumentException e){throw new BusinessException("Evidence references must be uploaded evidence or document IDs");}boolean workflowEvidence=evidence.findById(id).filter(file->file.getApplicationId().equals(applicationId)&&workflowTaskIds.contains(file.getTaskId())).isPresent();boolean beneficiaryDocument=documents.findById(id).filter(d->d.getApplicationId().equals(applicationId)).isPresent();if(!workflowEvidence&&!beneficiaryDocument)throw new BusinessException("Evidence reference is not attached to this assigned application");}}
     private static String blank(String x){return x==null||x.isBlank()?null:x.trim();}

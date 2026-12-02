@@ -10,7 +10,7 @@ import java.util.UUID;
 public class UserSession {
     @Id @GeneratedValue(strategy=GenerationType.UUID) private UUID id;
     @Column(nullable=false) private UUID userId;
-    @Column(nullable=false, unique=true, length=64) private String tokenHash;
+    @ToString.Exclude @Column(nullable=false, unique=true, length=64) private String tokenHash;
     @Column(nullable=false) private LocalDateTime expiresAt;
     private LocalDateTime revokedAt;
     @Column(nullable=false, updatable=false) private LocalDateTime createdAt;

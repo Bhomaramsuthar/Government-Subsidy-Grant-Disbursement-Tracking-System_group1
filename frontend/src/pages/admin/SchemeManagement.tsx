@@ -71,7 +71,7 @@ export const SchemeManagement: React.FC = () => {
   const [expandedSchemeId, setExpandedSchemeId] = useState<string | null>(null)
 
   // Queries
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error: listError } = useQuery({
     queryKey: ['schemes', statusFilter, page, pageSize],
     queryFn: () => schemesApi.listSchemes(statusFilter, page, pageSize),
   })
@@ -84,7 +84,6 @@ export const SchemeManagement: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'schemes'] })
       success('Subsidy scheme created successfully', 'Scheme Created')
     },
-    onError: (err: Error) => error(err.message, 'Creation Failed'),
   })
 
   const updateMutation = useMutation({
@@ -95,7 +94,6 @@ export const SchemeManagement: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'schemes'] })
       success('Subsidy scheme updated successfully', 'Scheme Updated')
     },
-    onError: (err: Error) => error(err.message, 'Update Failed'),
   })
 
   const activateMutation = useMutation({
@@ -236,6 +234,8 @@ export const SchemeManagement: React.FC = () => {
         <CardContent className="p-0">
           {isLoading ? (
             <LoadingSpinner text="Fetching schemes catalogue..." />
+          ) : listError ? (
+            <p role="alert" className="p-4 text-sm text-rose-700">{listError.message}</p>
           ) : filteredSchemes.length === 0 ? (
             <div className="p-8">
               <EmptyState
@@ -304,7 +304,7 @@ export const SchemeManagement: React.FC = () => {
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {/* Manage Criteria */}
-                              {scheme.status !== 'ACTIVE' && <Button
+                              {scheme.status === 'DRAFT' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -318,7 +318,7 @@ export const SchemeManagement: React.FC = () => {
                               </Button>}
 
                               {/* Manage Routing Rules */}
-                              {scheme.status !== 'ACTIVE' && <Button
+                              {scheme.status === 'DRAFT' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {
@@ -332,7 +332,7 @@ export const SchemeManagement: React.FC = () => {
                               </Button>}
 
                               {/* Edit details */}
-                              {scheme.status !== 'ACTIVE' && <Button
+                              {scheme.status === 'DRAFT' && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => {

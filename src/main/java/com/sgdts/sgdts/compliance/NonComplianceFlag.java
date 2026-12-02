@@ -25,6 +25,13 @@ public class NonComplianceFlag {
     private UUID applicationId;
 
     private UUID stageId;
+    private UUID beneficiaryId;
+    private java.time.LocalDate dueDate;
+    private Long daysOverdue;
+    @Column(columnDefinition = "TEXT")
+    private String resolutionDetails;
+    @Version
+    private Long version;
 
     @Column(nullable = false)
     private UUID requirementId;

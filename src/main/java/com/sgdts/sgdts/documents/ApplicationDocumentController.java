@@ -26,7 +26,7 @@ public class ApplicationDocumentController {
     public ResponseEntity<ApiResponse<List<ApplicationDocumentResponse>>> list(@PathVariable UUID applicationId,
             @AuthenticationPrincipal AccountPrincipal principal) {
         access.requireRead(applicationId,null,principal);
-        return ResponseEntity.ok(ApiResponse.success(service.list(applicationId).stream().filter(d->access.categoryVisible(d.documentType(),principal)).toList()));
+        return ResponseEntity.ok(ApiResponse.success(service.list(applicationId,principal).stream().filter(d->access.categoryVisible(d.documentType(),principal)).toList()));
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -51,24 +51,24 @@ public class ApplicationDocumentController {
     }
 
     @GetMapping("/{documentId}/versions")
-    public ResponseEntity<ApiResponse<List<ApplicationDocumentResponse>>> versions(@PathVariable UUID applicationId,@PathVariable UUID documentId,@AuthenticationPrincipal AccountPrincipal principal){access.requireRead(applicationId,null,principal);var doc=service.metadata(applicationId,documentId);access.requireRead(applicationId,doc.getDocumentType(),principal);service.get(applicationId,documentId,principal);return ResponseEntity.ok(ApiResponse.success(service.versions(applicationId,doc.getDocumentGroupId()).stream().filter(version -> access.categoryVisible(version.documentType(),principal)).toList()));}
+    public ResponseEntity<ApiResponse<List<ApplicationDocumentResponse>>> versions(@PathVariable UUID applicationId,@PathVariable UUID documentId,@AuthenticationPrincipal AccountPrincipal principal){access.requireRead(applicationId,null,principal);var doc=service.metadata(applicationId,documentId);access.requireRead(applicationId,doc.getDocumentType(),principal);service.get(applicationId,documentId,principal);return ResponseEntity.ok(ApiResponse.success(service.versions(applicationId,doc.getDocumentGroupId()).stream().filter(version -> access.categoryVisible(version.documentType(),principal)).map(version -> principal.role()==com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY ? version.forBeneficiary(false) : version).toList()));}
 
     @PostMapping("/{documentId}/review")
     public ResponseEntity<ApiResponse<ApplicationDocumentResponse>> review(@PathVariable UUID applicationId,@PathVariable UUID documentId,@RequestBody DocumentReviewRequest request,@AuthenticationPrincipal AccountPrincipal principal){access.requireRead(applicationId,null,principal);var meta=service.metadata(applicationId,documentId);access.requireReview(applicationId,meta.getDocumentType(),principal);return ResponseEntity.ok(ApiResponse.success("Document review recorded",service.review(applicationId,documentId,request.status(),request.reason(),principal)));}
 
     @GetMapping("/{documentId}/review-history")
-    public ResponseEntity<ApiResponse<List<DocumentReviewRecord>>> reviewHistory(@PathVariable UUID applicationId,@PathVariable UUID documentId,@AuthenticationPrincipal AccountPrincipal principal){access.requireRead(applicationId,null,principal);var meta=service.metadata(applicationId,documentId);access.requireRead(applicationId,meta.getDocumentType(),principal);service.get(applicationId,documentId,principal);return ResponseEntity.ok(ApiResponse.success(service.reviewHistory(applicationId,documentId)));}
+    public ResponseEntity<ApiResponse<List<DocumentReviewRecord>>> reviewHistory(@PathVariable UUID applicationId,@PathVariable UUID documentId,@AuthenticationPrincipal AccountPrincipal principal){access.requireRead(applicationId,null,principal);var meta=service.metadata(applicationId,documentId);access.requireRead(applicationId,meta.getDocumentType(),principal);if (principal.role() == com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY) throw new org.springframework.security.access.AccessDeniedException("Officer review history is restricted");service.get(applicationId,documentId,principal);return ResponseEntity.ok(ApiResponse.success(service.reviewHistory(applicationId,documentId)));}
 
     @GetMapping("/{documentId}/content")
     public ResponseEntity<byte[]> content(@PathVariable UUID applicationId, @PathVariable UUID documentId,
             @AuthenticationPrincipal AccountPrincipal principal) {
         access.requireRead(applicationId,null,principal);
-        ApplicationDocument metadata=service.metadata(applicationId,documentId);access.requireRead(applicationId,metadata.getDocumentType(),principal);
-        ApplicationDocument document = metadata;
+        DocumentMetadata metadata=service.metadata(applicationId,documentId);access.requireRead(applicationId,metadata.getDocumentType(),principal);
+        DocumentMetadata document = metadata;
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL,"private, no-store")
                 .header("X-Content-Type-Options","nosniff")
                 .contentType(MediaType.parseMediaType(document.getContentType()))
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(document.getFileName(), StandardCharsets.UTF_8).build().toString())
                 .body(service.content(applicationId,documentId,principal));
     }

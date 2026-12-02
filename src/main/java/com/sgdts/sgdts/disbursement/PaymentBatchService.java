@@ -29,6 +29,7 @@ public class PaymentBatchService {
     private final PaymentGateway gateway;
     private final PaymentAudit audit;
     private final SanctionOrderRepository orders;
+    private final com.sgdts.sgdts.notification.BeneficiaryNotificationService beneficiaryNotices;
     @Value("${sgdts.payment.max-attempts:3}") private int maxAttempts;
 
     public PaymentBatchResponse create(List<UUID> stageIds) {
@@ -155,6 +156,7 @@ public class PaymentBatchService {
         }
         var items = checkedJobs(batch);
         batch.setStatus(PaymentBatchStatus.PROCESSING);
+        audit.record("BATCH_PROCESSING_STARTED", "PAYMENT_BATCH", id, null, null);
         for (var job : items) {
             if (job.getStatus() == PaymentJobStatus.QUEUED) execute(job, stage(job.getStageId()));
         }
@@ -191,6 +193,8 @@ public class PaymentBatchService {
         job.setGatewayMessage(result.message());
         if (!result.success()) {
             job.setStatus(PaymentJobStatus.FAILED);
+            beneficiaryNotices.queuePortalNotice(job.getApplicationId(), "INTERNAL_PAYMENT_FAILED",
+                    "An internal payment attempt failed. Check your application tracker for updates.");
             audit.failure("PAYMENT_FAILED", "DISBURSEMENT_STAGE", stage.getId(), job.getApplicationId(), result.message());
             return;
         }
@@ -199,6 +203,8 @@ public class PaymentBatchService {
         stage.setStatus(DisbursementStageStatus.DISBURSED);
         stage.setReleasedAt(job.getProcessedAt());
         utilization.recordStageDisbursement(job.getApplicationId(), stage.getId(), job.getAmount());
+        beneficiaryNotices.queuePortalNotice(job.getApplicationId(), "INTERNAL_PAYMENT_SUCCESS",
+                "A stage was successfully processed by the SGDTS internal payment simulator.");
         audit.record("PAYMENT_SUCCESS", "DISBURSEMENT_STAGE", stage.getId(), job.getApplicationId(), result.reference());
         var plan = plans.findById(stage.getPlanId()).orElseThrow();
         var remaining = stages.findByPlanIdOrderByStageNumberAsc(plan.getId()).stream()

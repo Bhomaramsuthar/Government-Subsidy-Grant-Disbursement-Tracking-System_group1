@@ -1,3 +1,5 @@
+import { JurisdictionFields } from './JurisdictionFields'
+import { PasswordChange } from './PasswordChange'
 import React, { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { beneficiariesApi } from '@/api/beneficiaries'
@@ -30,10 +32,10 @@ type CitizenFormData = z.infer<typeof citizenSchema>
 export const BeneficiaryProfile: React.FC = () => {
   const queryClient = useQueryClient()
   const { success, error } = useToast()
-  const { beneficiaryId, setBeneficiaryId, currentBeneficiary, setCurrentBeneficiary } = useAuth()
+  const { beneficiaryId, setBeneficiaryId, currentBeneficiary, setCurrentBeneficiary, isDemoDataMode } = useAuth()
 
   // Fetch beneficiary by ID if set
-  const { data: profile, isLoading } = useQuery({
+  const { data: profile, isLoading, error: profileError } = useQuery({
     queryKey: ['beneficiary', beneficiaryId],
     queryFn: () => beneficiariesApi.getById(beneficiaryId),
     enabled: Boolean(beneficiaryId),
@@ -43,6 +45,7 @@ export const BeneficiaryProfile: React.FC = () => {
   const { data: allBeneficiaries } = useQuery({
     queryKey: ['beneficiaries', 'picker'],
     queryFn: () => beneficiariesApi.listAll(0, 50),
+    enabled: isDemoDataMode,
   })
 
   // Update profile mutation
@@ -73,6 +76,8 @@ export const BeneficiaryProfile: React.FC = () => {
     register,
     handleSubmit,
     reset,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<CitizenFormData>({
     resolver: zodResolver(citizenSchema),
@@ -114,12 +119,12 @@ export const BeneficiaryProfile: React.FC = () => {
           Citizen Beneficiary Profile
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Review your official demographic records, direct benefit transfer (DBT) credentials, and contact details.
+          Review your official demographic records, and contact details.
         </p>
       </div>
 
       {/* Demo Persona Quick-Picker */}
-      <Card className="bg-blue-50/50 border-blue-200">
+      {isDemoDataMode && <Card className="bg-blue-50/50 border-blue-200">
         <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="h-5 w-5 text-blue-600 shrink-0" />
@@ -153,9 +158,10 @@ export const BeneficiaryProfile: React.FC = () => {
             </select>
           )}
         </CardContent>
-      </Card>
+      </Card>}
 
       {/* If beneficiary is selected, show profile details & edit form */}
+      {profileError && <p role="alert">{profileError.message}</p>}
       {beneficiaryId && profile ? (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Identity Snapshot Card */}
@@ -180,7 +186,7 @@ export const BeneficiaryProfile: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 text-slate-600">
                 <Calendar className="h-4 w-4 text-slate-400 shrink-0" />
-                <span>Born: {formatDate(profile.dateOfBirth)}</span>
+                <span>Born {formatDate(profile.dateOfBirth)}{profile.age != null && ' · Age ' + profile.age}</span>
               </div>
               <div className="flex items-center gap-2 text-slate-600">
                 <MapPin className="h-4 w-4 text-slate-400 shrink-0" />
@@ -212,7 +218,7 @@ export const BeneficiaryProfile: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
                     label="Email Address (Locked)"
-                    disabled
+                    readOnly
                     error={errors.email?.message}
                     {...register('email')}
                   />
@@ -231,7 +237,9 @@ export const BeneficiaryProfile: React.FC = () => {
                   {...register('address')}
                 />
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {!isDemoDataMode ? <JurisdictionFields state={watch('state') || ''} district={watch('district') || ''} allowSaved
+                  onChange={(state, district) => { setValue('state', state); setValue('district', district) }} />
+                  : <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
                     label="District"
                     required
@@ -244,7 +252,7 @@ export const BeneficiaryProfile: React.FC = () => {
                     error={errors.state?.message}
                     {...register('state')}
                   />
-                </div>
+                </div>}
 
                 <div className="pt-2 flex justify-end">
                   <Button
@@ -260,7 +268,7 @@ export const BeneficiaryProfile: React.FC = () => {
             </CardContent>
           </Card>
         </div>
-      ) : (
+      ) : isDemoDataMode ? (
         /* Citizen Registration Form */
         <Card>
           <CardHeader>
@@ -343,7 +351,8 @@ export const BeneficiaryProfile: React.FC = () => {
             </form>
           </CardContent>
         </Card>
-      )}
+      ) : null}
+      {!isDemoDataMode && <PasswordChange />}
     </div>
   )
 }

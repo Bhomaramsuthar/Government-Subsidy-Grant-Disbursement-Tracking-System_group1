@@ -12,6 +12,7 @@ public class SchemeComplianceRequirement{
  @Column(columnDefinition="TEXT") private String description;
  @Column(columnDefinition="TEXT") private String submissionInstructions;
  @Column(nullable=false) private boolean mandatory;
+ @Builder.Default @Column(nullable=false) private boolean active = true;
  @Column(nullable=false) private int dueDaysAfterSubmission;
  @Column(length=500) private String requiredDocumentTypes;
  @Column(length=120) private String stageName;

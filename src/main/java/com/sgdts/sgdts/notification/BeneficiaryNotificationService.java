@@ -23,10 +23,38 @@ public class BeneficiaryNotificationService {
              .status(NotificationStatus.QUEUED).build());
  }
 
- @Transactional(readOnly=true) public List<BeneficiaryNotification> list(UUID applicationId){
-  if(applicationId!=null) return repository.findByApplicationIdOrderByCreatedAtDesc(applicationId);
-  return repository.findAllByOrderByCreatedAtDesc();
+ public void queuePortalNotice(UUID applicationId, String template, String message) {
+     var app = applications.findApplication(applicationId);
+     var beneficiary = beneficiaries.getBeneficiary(app.getBeneficiaryId());
+     repository.save(BeneficiaryNotification.builder().applicationId(applicationId).beneficiaryId(beneficiary.getId())
+             .recipientPhone(beneficiary.getPhone()).templateCode(template).messageBody(message)
+             .status(NotificationStatus.QUEUED).build());
  }
- @Transactional(readOnly=true) public List<BeneficiaryNotification> listForBeneficiary(UUID beneficiaryId){return repository.findByBeneficiaryIdOrderByCreatedAtDesc(beneficiaryId);}
+
+ @org.springframework.context.event.EventListener
+ public void onApplicationSubmitted(ApplicationSubmittedEvent event) {
+     var app = applications.findApplication(event.applicationId());
+     var beneficiary = beneficiaries.getBeneficiary(app.getBeneficiaryId());
+     repository.save(BeneficiaryNotification.builder().applicationId(app.getId()).beneficiaryId(beneficiary.getId())
+             .recipientPhone(beneficiary.getPhone()).templateCode("APPLICATION_SUBMITTED")
+             .messageBody("Application " + app.getReferenceNumber() + " was submitted.")
+             .status(NotificationStatus.QUEUED).build());
+ }
+
+ public BeneficiaryNotification markRead(UUID id, UUID beneficiaryId) {
+     var notice = get(id);
+     if (!beneficiaryId.equals(notice.getBeneficiaryId())) {
+         throw new org.springframework.security.access.AccessDeniedException("Notification belongs to another beneficiary");
+     }
+     if (notice.getReadAt() == null) notice.setReadAt(java.time.LocalDateTime.now());
+     return notice;
+ }
+
+ @Transactional(readOnly=true)
+ public List<BeneficiaryNotification> listForBeneficiary(UUID beneficiaryId, UUID applicationId) {
+     var preview = org.springframework.data.domain.PageRequest.of(0, 100);
+     return applicationId == null ? repository.findByBeneficiaryIdOrderByCreatedAtDescIdDesc(beneficiaryId, preview)
+             : repository.findByBeneficiaryIdAndApplicationIdOrderByCreatedAtDescIdDesc(beneficiaryId, applicationId, preview);
+ }
  @Transactional(readOnly=true) public BeneficiaryNotification get(UUID id){return repository.findById(id).orElseThrow(()->new NotFoundException("BeneficiaryNotification",id));}
 }

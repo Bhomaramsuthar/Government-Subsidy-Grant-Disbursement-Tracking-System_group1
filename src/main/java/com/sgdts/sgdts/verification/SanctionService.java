@@ -32,7 +32,7 @@ public class SanctionService {
     private final BeneficiaryRepository beneficiaries;
     private final SanctionOrderRepository orders;
     private final OperationalAuditService audit;
-    private final BeneficiaryNotificationRepository notifications;
+    private final BeneficiaryClarificationService clarifications;
     private final Clock clock;
 
     public OrderView review(UUID id, AccountPrincipal actor) {
@@ -84,7 +84,7 @@ public class SanctionService {
                 result = "ESCALATED";
             }
             default -> {
-                reopenVerification(task, workflow, input.decision(), reason);
+                reopenVerification(task, workflow, input, reason);
                 result = "FIELD_VERIFICATION";
             }
         }
@@ -181,7 +181,8 @@ public class SanctionService {
         request.setComments(reason);
         transitions.applyDecision(task,request);
     }
-    private void reopenVerification(VerificationTask task, VerificationWorkflow wf, Action action, String reason) {
+    private void reopenVerification(VerificationTask task, VerificationWorkflow wf, Determination input, String reason) {
+        Action action = input.decision();
         var route=new ArrayList<>(VerificationService.sanctionRoute(wf.getStages()));
         // A field report is routed to district review before it returns to sanction.
         route.remove("FIELD_VERIFICATION");
@@ -197,12 +198,13 @@ public class SanctionService {
         var followup = transitions.createTask(wf,"FIELD_VERIFICATION");
         followup.setComments(task.getComments());
         applications.updateVerificationState(task.getApplicationId(),"FIELD_VERIFICATION",ApplicationStatus.UNDER_VERIFICATION);
-        if (action!=Action.REQUEST_ADDITIONAL_VERIFICATION) {
-            var app=applications.findApplication(task.getApplicationId());
-            var beneficiary=beneficiaries.findById(app.getBeneficiaryId()).orElseThrow();
-            notifications.save(BeneficiaryNotification.builder().beneficiaryId(beneficiary.getId()).applicationId(app.getId())
-                    .recipientPhone(beneficiary.getPhone()).templateCode(action.name()).messageBody(reason)
-                    .status(NotificationStatus.QUEUED).build());
+        String instructions = input.beneficiaryInstructions();
+        if (action != Action.REQUEST_ADDITIONAL_VERIFICATION || (instructions != null && !instructions.isBlank())) {
+            String fallback = action == Action.REQUEST_ADDITIONAL_DOCUMENTS
+                    ? "Upload additional supporting evidence for this application and explain what it shows."
+                    : "Provide clarification about the details submitted with your application.";
+            clarifications.issue(task, followup, action.name(),
+                    instructions == null || instructions.isBlank() ? fallback : instructions.trim());
         }
     }
 }

@@ -24,7 +24,9 @@ import java.util.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest @AutoConfigureMockMvc
+@SpringBootTest(properties={"management.health.mail.enabled=false","sgdts.auth.recovery.from=test@example.gov",
+        "sgdts.auth.recovery.page=https://example.gov/recover-password"})
+@AutoConfigureMockMvc
 class OfficerWorkspaceIntegrationTest {
     @Autowired MockMvc mvc; @Autowired ObjectMapper json; @Autowired PasswordEncoder encoder;
     @Autowired UserAccountRepository accounts; @Autowired UserSessionRepository sessions;
@@ -34,11 +36,196 @@ class OfficerWorkspaceIntegrationTest {
     @Autowired VerificationChecklistRepository checklists; @Autowired FieldVisitRepository visits;
     @Autowired DistrictReviewRepository reviews; @Autowired VerificationAuditRepository audits;
     @Autowired OfficerProfileRepository profiles;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    org.springframework.mail.javamail.JavaMailSender mail;
+
+    @Test void localCoverageRequiresClassifiedCasesAndHonorsPeriods() throws Exception {
+        String admin = "Bearer " + token(SgdtsRole.ADMINISTRATOR, null, null);
+        String auditor = "Bearer " + token(SgdtsRole.AUDITOR, null, null);
+        UUID district=UUID.randomUUID();
+        jdbc.update("insert into analytics_jurisdictions(id,state_code,district_code,state_name,district_name) values(?,?,?,?,?)",
+                district,"LX","LOC","Local Test State","Local Test District");
+        String root="/api/v1/admin/jurisdictions/"+district+"/localities";
+        String reason="Test recorded territorial assignment";
+        String block=createdId(post(root),admin,Map.of("kind","BLOCK","code","BLK","name","Example Block","reason",reason));
+        mvc.perform(post(root).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("kind","WARD","code","WRD","name","Invalid Ward","parentId",block,"reason",reason))))
+                .andExpect(status().isUnprocessableEntity());
+        String village=createdId(post(root),admin,Map.of("kind","VILLAGE","code","VLG","name","Example Village","parentId",block,"reason",reason));
+        mvc.perform(get(root).header("Authorization",admin).param("parent",block))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].id").value(village));
+        String staff="LOCAL-"+UUID.randomUUID();
+        token(SgdtsRole.FIELD_VERIFICATION_OFFICER,staff,null);
+        var officer=accounts.findByOfficerIdIgnoreCase(staff).orElseThrow();
+        profiles.save(OfficerProfile.builder().officerId(staff).displayName("Local Officer")
+                .stateCode("OO").districtCode("OTHER").officerType(OfficerType.FIELD_VERIFICATION)
+                .effectiveFrom(LocalDate.of(2020,1,1)).build());
+        String coverage="/api/v1/admin/accounts/"+officer.getId()+"/jurisdictions";
+        mvc.perform(get(coverage).header("Authorization",auditor)).andExpect(status().isForbidden());
+        var period=Map.of("districtId",district,"localityId",block,"effectiveFrom","2020-01-01","reason",reason);
+        String id=createdId(post(coverage),admin,period);
+        mvc.perform(post(coverage).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(period))).andExpect(status().isConflict());
+        var work=createCase(null);
+        jdbc.update("update beneficiaries set state=?,district=? where id=?","Local Test State","Local Test District",work.application().getBeneficiaryId());
+        var task="/api/v1/verification/tasks/"+work.field().getId()+"/reassign";
+        mvc.perform(post(task).header("Authorization",admin).param("officerId",staff).param("reason",reason))
+                .andExpect(status().isUnprocessableEntity());
+        String classify="/api/v1/admin/verification/applications/"+work.application().getId()+"/locality";
+        mvc.perform(put(classify).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("localityId",village,"reason",reason))))
+                .andExpect(status().isOk());
+        mvc.perform(post(task).header("Authorization",admin).param("officerId",staff).param("reason",reason))
+                .andExpect(status().isOk());
+        var date=com.sgdts.sgdts.security.JurisdictionAssignmentsController.today().plusDays(1).toString();
+        mvc.perform(patch(coverage+"/"+id+"/end").header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("date",date,"reason",reason)))).andExpect(status().isOk());
+        mvc.perform(get(coverage).header("Authorization",admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data[0].effectiveUntil").value(date));
+    }
+
+    @Test void emailedInvitationRequiresOneTimePasswordSetupBeforeActivation() throws Exception {
+        String admin="Bearer "+token(SgdtsRole.ADMINISTRATOR,null,null);
+        String staff="INV-"+UUID.randomUUID();
+        String email=staff.toLowerCase(Locale.ROOT)+"@example.gov";
+        jdbc.update("insert into analytics_jurisdictions(id,state_code,district_code,state_name,district_name) values(?,?,?,?,?)",
+                UUID.randomUUID(),"INV","INV","Invite State","Invite District");
+        String root="/api/v1/admin/accounts";
+        String reason="Provision new staff member";
+        var profile=Map.of("displayName","Invited Officer","role","FIELD_VERIFICATION_OFFICER",
+                "availability","AVAILABLE","stateCode","INV","districtCode","INV","effectiveFrom","2020-01-01","reason",reason);
+        String response=mvc.perform(post(root).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("email",email,"officerId",staff,"profile",profile))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id=json.readTree(response).path("data").path("id").asText();
+        mvc.perform(patch(root+"/"+id+"/status").header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("status","ACTIVE","reason",reason)))).andExpect(status().isUnprocessableEntity());
+        var message=org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        org.mockito.Mockito.verify(mail,org.mockito.Mockito.timeout(5000)).send(message.capture());
+        String rawToken=message.getValue().getText().split("#token=")[1].trim();
+        byte[] reset=json.writeValueAsBytes(Map.of("token",rawToken,"password","new-private-password"));
+        mvc.perform(post("/api/v1/auth/recovery/reset").contentType(MediaType.APPLICATION_JSON).content(reset))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/recovery/reset").contentType(MediaType.APPLICATION_JSON).content(reset))
+                .andExpect(status().isUnprocessableEntity());
+        changeStatus(root,id,admin,"ACTIVE",reason);
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(new AuthController.LoginBody(email,"new-private-password"))))
+                .andExpect(status().isOk());
+    }
+
+    private String createdId(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+                             String admin, Map<String,?> fields) throws Exception {
+        String result=mvc.perform(request.header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(fields))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(result).path("data").asText();
+    }
+
+    @Test void administratorOnboardsActivatesAssignsAndSuspendsOfficer() throws Exception {
+        String admin = "Bearer " + token(SgdtsRole.ADMINISTRATOR, null, null);
+        String auditor = "Bearer " + token(SgdtsRole.AUDITOR, null, null);
+        String beneficiary = "Bearer " + token(SgdtsRole.BENEFICIARY, null, UUID.randomUUID());
+        String staff = "PHASE10-" + UUID.randomUUID();
+        String email = staff.toLowerCase(Locale.ROOT) + "@example.gov";
+        String root = "/api/v1/admin/accounts";
+        String reason = "Operational onboarding and staffing review";
+        jdbc.update("insert into analytics_jurisdictions(id,state_code,district_code,state_name,district_name) values(?,?,?,?,?)",
+                UUID.randomUUID(), "EX", "EXD", "Example State", "Example District");
+        token(SgdtsRole.FIELD_OFFICER, "PHASE10-COORD", null);
+        UUID supervisor = accounts.findByOfficerIdIgnoreCase("PHASE10-COORD").orElseThrow().getId();
+        profiles.save(OfficerProfile.builder().officerId("PHASE10-COORD").displayName("Supervisor")
+                .stateCode("EX").districtCode("EXD").officerType(OfficerType.FIELD_COORDINATOR).build());
+        var profile = new HashMap<String,Object>(Map.of(
+                "displayName", "Phase Ten Officer", "role", "FIELD_VERIFICATION_OFFICER", "availability", "AVAILABLE",
+                "stateCode", "EX", "districtCode", "EXD", "effectiveFrom", "2020-01-01", "reason", reason,
+                "supervisorId", supervisor));
+        var create = Map.of("email", email,"password","workspace-test-password","officerId",staff,"profile",profile);
+        for (String unauthorized : List.of(auditor, beneficiary)) {
+            mvc.perform(get(root).header("Authorization", unauthorized)).andExpect(status().isForbidden());
+            mvc.perform(post(root).header("Authorization", unauthorized).contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsBytes(create))).andExpect(status().isForbidden());
+            mvc.perform(patch("/api/v1/admin/jurisdictions/" + UUID.randomUUID() + "/active")
+                    .header("Authorization", unauthorized)).andExpect(status().isForbidden());
+            mvc.perform(get("/api/v1/admin/operations/configuration").header("Authorization", unauthorized))
+                    .andExpect(status().isForbidden());
+        }
+        String created = mvc.perform(post(root).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(create))).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("PENDING_ACTIVATION"))
+                .andExpect(jsonPath("$.data.supervisorId").value(supervisor.toString()))
+                .andReturn().getResponse().getContentAsString();
+        String id = json.readTree(created).path("data").path("id").asText();
+        byte[] credentials = json.writeValueAsBytes(new AuthController.LoginBody(email,"workspace-test-password"));
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(get(root).header("Authorization", admin).param("status","PENDING_ACTIVATION").param("search",staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].passwordHash").doesNotExist());
+        mvc.perform(get("/api/v1/admin/operations/metrics").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.users.pending").isNumber())
+                .andExpect(jsonPath("$.data.activity").isArray()).andExpect(jsonPath("$.data.jurisdictions").isArray());
+        var invalidDistrict = new HashMap<>(profile);
+        invalidDistrict.put("districtCode", "INVALID");
+        mvc.perform(put(root + "/" + id + "/officer").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(invalidDistrict)))
+                .andExpect(status().isUnprocessableEntity());
+        var selfSupervisor = new HashMap<>(profile);
+        selfSupervisor.put("supervisorId", id);
+        mvc.perform(put(root + "/" + id + "/officer").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(selfSupervisor)))
+                .andExpect(status().isUnprocessableEntity());
+        changeStatus(root, id, admin, "ACTIVE", reason);
+        String loggedIn = mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String officer = "Bearer " + json.readTree(loggedIn).path("data").path("accessToken").asText();
+        mvc.perform(put(root + "/" + id + "/officer").header("Authorization", officer)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(profile))).andExpect(status().isForbidden());
+        var work = createCase(null);
+        String assignment = "/api/v1/verification/tasks/" + work.field().getId() + "/reassign";
+        mvc.perform(post(assignment).header("Authorization", admin).param("officerId",staff).param("reason",reason))
+                .andExpect(status().isOk());
+        mvc.perform(get(root + "/" + id + "/workload").header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.pending").value(1));
+        mvc.perform(get(root).header("Authorization", admin).param("assigned","true").param("search",staff))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
+        mvc.perform(patch(root + "/" + id + "/availability").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("availability", "ON_LEAVE", "reason", reason))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.availability").value("ON_LEAVE"));
+        String otherAssignment = "/api/v1/verification/tasks/" + createCase(null).field().getId() + "/reassign";
+        mvc.perform(post(otherAssignment).header("Authorization", admin).param("officerId",staff).param("reason",reason))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/api/v1/officer/workspace/tasks/" + work.field().getId() + "/sanction-decisions")
+                .header("Authorization", admin)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/officer/workspace/tasks/" + work.field().getId() + "/financial-validation")
+                .header("Authorization", admin)).andExpect(status().isForbidden());
+        changeStatus(root, id, admin, "SUSPENDED", reason);
+        changeStatus(root, id, admin, "ACTIVE", reason);
+        mvc.perform(get("/api/v1/officer/notifications").header("Authorization", officer)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/audit/USER_ACCOUNT/" + id).header("Authorization", auditor))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[?(@.action == 'USER_SUSPENDED')]").isNotEmpty());
+        mvc.perform(get("/api/v1/audit/VERIFICATION_TASK/" + work.field().getId()).header("Authorization", auditor))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].action").value("TASK_ASSIGNED"));
+    }
+
+    private void changeStatus(String root, String id, String admin, String status, String reason) throws Exception {
+        mvc.perform(patch(root + "/" + id + "/status").header("Authorization", admin)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("status", status, "reason", reason))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value(status));
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger LOGIN_PEERS = new java.util.concurrent.atomic.AtomicInteger();
 
     private String token(SgdtsRole role,String officerId,UUID beneficiaryId) throws Exception {
         String email="workspace-"+UUID.randomUUID()+"@example.gov";
         accounts.save(UserAccount.builder().email(email).passwordHash(encoder.encode("workspace-test-password")).role(role).officerId(officerId).beneficiaryId(beneficiaryId).active(true).build());
-        String raw=mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(new AuthController.LoginBody(email,"workspace-test-password"))))
+        String peer = "192.0.2." + LOGIN_PEERS.incrementAndGet();
+        String raw=mvc.perform(post("/api/v1/auth/login").with(request -> {
+                    request.setRemoteAddr(peer);
+                    return request;
+                }).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(new AuthController.LoginBody(email,"workspace-test-password"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return json.readTree(raw).path("data").path("accessToken").asText();
     }

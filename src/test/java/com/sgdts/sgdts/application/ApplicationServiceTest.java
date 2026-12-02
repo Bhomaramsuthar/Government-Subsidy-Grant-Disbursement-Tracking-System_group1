@@ -134,7 +134,7 @@ class ApplicationServiceTest {
     @DisplayName("Update draft succeeds when application is in DRAFT status")
     void testUpdateDraftSuccess() {
         UUID appId = sampleDraft.getId();
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.save(any(GrantApplication.class))).thenAnswer(i -> i.getArgument(0));
 
         UpdateApplicationRequest req = new UpdateApplicationRequest();
@@ -151,7 +151,7 @@ class ApplicationServiceTest {
     void testUpdateNonDraftThrows() {
         UUID appId = sampleDraft.getId();
         sampleDraft.setStatus(ApplicationStatus.SUBMITTED);
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
 
         UpdateApplicationRequest req = new UpdateApplicationRequest();
         req.setRequestedAmount(new BigDecimal("120000.00"));
@@ -165,12 +165,14 @@ class ApplicationServiceTest {
     @DisplayName("Submit application snapshots scheme version and publishes domain event")
     void testSubmitApplicationSuccess() {
         UUID appId = sampleDraft.getId();
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.beneficiaryIdForApplication(appId)).thenReturn(Optional.of(beneficiaryId));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.existsByBeneficiaryIdAndSchemeIdAndStatusIn(eq(beneficiaryId), eq(schemeId), anyList()))
                 .thenReturn(false);
         when(schemeService.getSchemeForApplication(schemeId)).thenReturn(activeScheme);
         when(applicationRepository.save(any(GrantApplication.class))).thenAnswer(i -> i.getArgument(0));
 
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
         ApplicationResponse res = applicationService.submitApplication(appId);
 
         assertThat(res.getStatus()).isEqualTo(ApplicationStatus.SUBMITTED);
@@ -182,7 +184,8 @@ class ApplicationServiceTest {
     @DisplayName("Submit application throws ConflictException if active application already exists")
     void testSubmitDuplicateConflict() {
         UUID appId = sampleDraft.getId();
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.beneficiaryIdForApplication(appId)).thenReturn(Optional.of(beneficiaryId));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.existsByBeneficiaryIdAndSchemeIdAndStatusIn(eq(beneficiaryId), eq(schemeId), anyList()))
                 .thenReturn(true);
 
@@ -197,9 +200,10 @@ class ApplicationServiceTest {
     @DisplayName("Submit application is idempotent when invoked repeatedly on an already submitted application")
     void testSubmitApplicationIdempotent() {
         UUID appId = sampleDraft.getId();
+        when(applicationRepository.beneficiaryIdForApplication(appId)).thenReturn(Optional.of(beneficiaryId));
         sampleDraft.setStatus(ApplicationStatus.SUBMITTED);
         sampleDraft.setSchemeConfigVersion(3);
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
 
         ApplicationResponse res = applicationService.submitApplication(appId);
 
@@ -211,8 +215,9 @@ class ApplicationServiceTest {
     @DisplayName("Submit throws BusinessException if requested amount is below scheme minimum")
     void testSubmitBelowMinGrant() {
         UUID appId = sampleDraft.getId();
+        when(applicationRepository.beneficiaryIdForApplication(appId)).thenReturn(Optional.of(beneficiaryId));
         sampleDraft.setRequestedAmount(new BigDecimal("5000.00")); // min is 20000
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.existsByBeneficiaryIdAndSchemeIdAndStatusIn(any(), any(), any()))
                 .thenReturn(false);
         when(schemeService.getSchemeForApplication(schemeId)).thenReturn(activeScheme);
@@ -226,8 +231,9 @@ class ApplicationServiceTest {
     @DisplayName("Submit throws BusinessException if requested amount exceeds scheme maximum")
     void testSubmitAboveMaxGrant() {
         UUID appId = sampleDraft.getId();
+        when(applicationRepository.beneficiaryIdForApplication(appId)).thenReturn(Optional.of(beneficiaryId));
         sampleDraft.setRequestedAmount(new BigDecimal("300000.00")); // max is 250000
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.existsByBeneficiaryIdAndSchemeIdAndStatusIn(any(), any(), any()))
                 .thenReturn(false);
         when(schemeService.getSchemeForApplication(schemeId)).thenReturn(activeScheme);
@@ -241,7 +247,7 @@ class ApplicationServiceTest {
     @DisplayName("Cancel application transitions draft or in-progress application to CANCELLED")
     void testCancelApplication() {
         UUID appId = sampleDraft.getId();
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
         when(applicationRepository.save(any(GrantApplication.class))).thenAnswer(i -> i.getArgument(0));
 
         ApplicationResponse res = applicationService.cancelApplication(appId);
@@ -254,7 +260,7 @@ class ApplicationServiceTest {
     void testCancelTerminalApplicationThrows() {
         UUID appId = sampleDraft.getId();
         sampleDraft.setStatus(ApplicationStatus.APPROVED);
-        when(applicationRepository.findById(appId)).thenReturn(Optional.of(sampleDraft));
+        when(applicationRepository.findForUpdate(appId)).thenReturn(Optional.of(sampleDraft));
 
         assertThatThrownBy(() -> applicationService.cancelApplication(appId))
                 .isInstanceOf(BusinessException.class)

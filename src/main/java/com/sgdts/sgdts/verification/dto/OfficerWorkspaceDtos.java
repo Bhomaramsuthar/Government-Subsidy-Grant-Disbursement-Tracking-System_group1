@@ -18,7 +18,12 @@ public final class OfficerWorkspaceDtos {
     public record ReportRequest(VerificationReportOutcome outcome, String findings, String observations,
         String documentVerificationResults, String evidenceReferences, String recommendation,
         String additionalInformationRequired, boolean officerDeclaration) {}
-    public record DistrictDecisionRequest(UUID reportId, DistrictAction action, String reason) {}
+    public record DistrictDecisionRequest(UUID reportId, DistrictAction action, String reason,
+            @jakarta.validation.constraints.Size(max = 2000) String beneficiaryInstructions) {
+        public DistrictDecisionRequest(UUID reportId, DistrictAction action, String reason) {
+            this(reportId, action, reason, null);
+        }
+    }
     public record ChecklistItemView(UUID id, String itemKey, String requirementName, String description,
         String instructions, boolean mandatory, ChecklistResult result, String officerRemarks,
         String evidenceReference, LocalDateTime verifiedAt, String updatedBy) {}

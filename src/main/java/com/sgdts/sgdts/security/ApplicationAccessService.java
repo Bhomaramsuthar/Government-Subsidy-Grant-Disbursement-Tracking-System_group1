@@ -39,9 +39,12 @@ public class ApplicationAccessService {
     }
 
     public void requireBeneficiary(UUID applicationId, AccountPrincipal actor) {
-        var app=applications.findById(applicationId).orElseThrow(()->new NotFoundException("Application",applicationId));
-        if(actor==null || actor.role()!=SgdtsRole.BENEFICIARY || actor.beneficiaryId()==null
-                || !actor.beneficiaryId().equals(app.getBeneficiaryId())) {
+        if (actor == null || actor.role() != SgdtsRole.BENEFICIARY || actor.beneficiaryId() == null) {
+            throw new AccessDeniedException("Only the owning beneficiary may change this application");
+        }
+        UUID owner = applications.beneficiaryIdForApplication(applicationId)
+                .orElseThrow(() -> new NotFoundException("Application", applicationId));
+        if (!actor.beneficiaryId().equals(owner)) {
             throw new AccessDeniedException("Only the owning beneficiary may change this application");
         }
     }
@@ -58,7 +61,7 @@ public class ApplicationAccessService {
             }
             case BENEFICIARY -> {
                 if(actor.beneficiaryId()==null) throw new AccessDeniedException("Beneficiary identity is missing from this account");
-                yield applications.findByBeneficiaryId(actor.beneficiaryId(),pageable);
+                yield applications.findForBeneficiary(actor.beneficiaryId(),schemeId,status,pageable);
             }
             case FIELD_OFFICER, FIELD_VERIFICATION_OFFICER, DISTRICT_OFFICER, SANCTIONING_OFFICER, FINANCE_OFFICER -> {
                 if(actor.officerId()==null) throw new AccessDeniedException("Officer identity is missing from this account");
@@ -67,6 +70,21 @@ public class ApplicationAccessService {
                 if(ids.isEmpty()) yield Page.empty(pageable);
                 yield applications.findScoped(ids,schemeId,status,pageable);
             }
+        };
+    }
+
+    public java.util.List<UUID> assignedApplicationIds(AccountPrincipal actor) {
+        if (actor == null || actor.officerId() == null) {
+            throw new AccessDeniedException("Officer identity is required");
+        }
+        return switch (actor.role()) {
+            case FINANCE_OFFICER -> tasks.financeApplicationIds(actor.officerId(), null);
+            case FIELD_OFFICER -> java.util.stream.Stream.concat(
+                    tasks.findDistinctApplicationIdsByAssignedOfficerId(actor.officerId()).stream(),
+                    tasks.findDistinctCoordinatedApplicationIds(actor.officerId()).stream()).distinct().toList();
+            case FIELD_VERIFICATION_OFFICER, DISTRICT_OFFICER, SANCTIONING_OFFICER ->
+                    tasks.findDistinctApplicationIdsByAssignedOfficerId(actor.officerId());
+            default -> throw new AccessDeniedException("An operational officer is required");
         };
     }
 

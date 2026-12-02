@@ -1,6 +1,10 @@
 import axios, { AxiosError } from 'axios'
 import type { ApiResponse } from '@/types/api'
 
+// Remove credentials stored by older versions. New sessions are scoped to the browser tab.
+localStorage.removeItem('sgdts_access_token')
+localStorage.removeItem('sgdts_session_user')
+
 export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '',
   headers: {
@@ -11,7 +15,7 @@ export const apiClient = axios.create({
 })
 
 apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('sgdts_access_token')
+  const token = sessionStorage.getItem('sgdts_access_token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   return config
 })
@@ -20,9 +24,10 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiResponse<unknown>>) => {
-    if (error.response?.status === 401 && localStorage.getItem('sgdts_access_token')) {
-      localStorage.removeItem('sgdts_access_token')
-      localStorage.removeItem('sgdts_session_user')
+    if (error.response?.status === 401 &&
+        error.config?.headers.Authorization === 'Bearer ' + sessionStorage.getItem('sgdts_access_token')) {
+      sessionStorage.removeItem('sgdts_access_token')
+      sessionStorage.removeItem('sgdts_session_user')
       if (window.location.pathname !== '/login') window.location.assign('/login')
     }
     let errorMessage = 'An unexpected error occurred'

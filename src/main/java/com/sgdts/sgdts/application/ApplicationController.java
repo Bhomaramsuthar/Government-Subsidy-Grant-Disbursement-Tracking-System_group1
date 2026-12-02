@@ -62,8 +62,8 @@ public class ApplicationController {
             @RequestParam(required = false) UUID beneficiaryId,
             @RequestParam(required = false) UUID schemeId,
             @RequestParam(required = false) ApplicationStatus status,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+            @RequestParam(defaultValue = "20") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size,
             @AuthenticationPrincipal AccountPrincipal principal) {
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
         Page<ApplicationResponse> result = access.listScoped(principal,beneficiaryId,schemeId,status,pageable)
@@ -74,7 +74,7 @@ public class ApplicationController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<ApplicationResponse>> updateDraft(
             @PathVariable UUID id,
-            @RequestBody UpdateApplicationRequest request,
+            @Valid @RequestBody UpdateApplicationRequest request,
             @AuthenticationPrincipal AccountPrincipal principal) {
         access.requireBeneficiary(id,principal);
         return ResponseEntity.ok(ApiResponse.success(applicationService.updateDraft(id, request)));

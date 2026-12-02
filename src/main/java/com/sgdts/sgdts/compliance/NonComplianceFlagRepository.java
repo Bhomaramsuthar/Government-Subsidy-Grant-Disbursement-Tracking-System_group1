@@ -27,4 +27,5 @@ public interface NonComplianceFlagRepository extends JpaRepository<NonCompliance
     boolean existsByRequirementId(UUID requirementId);
 
     List<NonComplianceFlag> findByStatus(NonComplianceFlagStatus status);
+    long countByStatusNotAndSeverity(NonComplianceFlagStatus status, NonComplianceSeverity severity);
 }

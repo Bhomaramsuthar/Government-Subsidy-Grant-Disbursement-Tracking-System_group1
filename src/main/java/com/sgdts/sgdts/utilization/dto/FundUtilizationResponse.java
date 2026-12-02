@@ -24,12 +24,20 @@ public class FundUtilizationResponse {
     private UUID disbursementStageId;
     private BigDecimal amountDisbursed;
     private BigDecimal amountUtilized;
-    private double utilizationPercentage;
+    private BigDecimal utilizationPercentage;
     private LocalDate utilizationDate;
     private String category;
     private String description;
     private UtilizationVerificationStatus verificationStatus;
     private String recordedBy;
+    private UUID evidenceDocumentId;
+    private String reviewedBy;
+    private LocalDateTime reviewedAt;
+    private String reviewReason;
+    private BigDecimal remainingBalance;
+    private BigDecimal stageApprovedAmount;
+    private BigDecimal stageRemainingBalance;
+    private BigDecimal stageApprovedPercentage;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -37,14 +45,13 @@ public class FundUtilizationResponse {
         if (utilization == null) {
             return null;
         }
-        double percentage = 0.0;
+        BigDecimal percentage = BigDecimal.ZERO;
         if (utilization.getAmountDisbursed() != null
                 && utilization.getAmountDisbursed().compareTo(BigDecimal.ZERO) > 0
                 && utilization.getAmountUtilized() != null) {
             percentage = utilization.getAmountUtilized()
                     .multiply(BigDecimal.valueOf(100))
-                    .divide(utilization.getAmountDisbursed(), 2, RoundingMode.HALF_UP)
-                    .doubleValue();
+                    .divide(utilization.getAmountDisbursed(), 2, RoundingMode.HALF_UP);
         }
 
         return FundUtilizationResponse.builder()
@@ -59,6 +66,11 @@ public class FundUtilizationResponse {
                 .description(utilization.getDescription())
                 .verificationStatus(utilization.getVerificationStatus())
                 .recordedBy(utilization.getRecordedBy())
+                .evidenceDocumentId(utilization.getEvidenceDocumentId())
+                .reviewedBy(utilization.getReviewedBy())
+                .reviewedAt(utilization.getReviewedAt())
+                .reviewReason(utilization.getReviewReason())
+                .remainingBalance(utilization.getAmountDisbursed().subtract(utilization.getAmountUtilized()))
                 .createdAt(utilization.getCreatedAt())
                 .updatedAt(utilization.getUpdatedAt())
                 .build();

@@ -21,6 +21,13 @@ public interface ApplicationRepository extends JpaRepository<GrantApplication, U
         and not exists(select o.id from SanctionOrder o where o.applicationId=a.id and (o.recordedAt is null or o.validatedAt is not null))
         """)
     Page<GrantApplication> historicalSanctionCases(Pageable pageable);
+    @Query("select a.beneficiaryId from GrantApplication a where a.id = :id")
+    Optional<UUID> beneficiaryIdForApplication(UUID id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from GrantApplication a where a.id = :id")
+    Optional<GrantApplication> findForUpdate(UUID id);
+
     Optional<GrantApplication> findByReferenceNumber(String referenceNumber);
 
     Page<GrantApplication> findByBeneficiaryId(UUID beneficiaryId, Pageable pageable);
@@ -32,6 +39,14 @@ public interface ApplicationRepository extends JpaRepository<GrantApplication, U
     @Query("select a from GrantApplication a where a.id in :ids and (:schemeId is null or a.schemeId=:schemeId) and (:status is null or a.status=:status)")
     Page<GrantApplication> findScoped(@Param("ids") List<UUID> ids, @Param("schemeId") UUID schemeId,
                                       @Param("status") ApplicationStatus status, Pageable pageable);
+
+    boolean existsByBeneficiaryIdAndSchemeId(UUID beneficiaryId, UUID schemeId);
+
+    long countByBeneficiaryIdAndSubmittedAtIsNotNull(UUID beneficiaryId);
+    long countByBeneficiaryIdAndStatusIn(UUID beneficiaryId, List<ApplicationStatus> statuses);
+
+    @Query("select a from GrantApplication a where a.beneficiaryId=:beneficiaryId and (:schemeId is null or a.schemeId=:schemeId) and (:status is null or a.status=:status)")
+    Page<GrantApplication> findForBeneficiary(UUID beneficiaryId, UUID schemeId, ApplicationStatus status, Pageable pageable);
 
     boolean existsByBeneficiaryIdAndSchemeIdAndStatusIn(
             UUID beneficiaryId, UUID schemeId, List<ApplicationStatus> statuses);

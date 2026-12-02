@@ -25,8 +25,9 @@ import {
 export const MyApplications: React.FC = () => {
   const queryClient = useQueryClient()
   const { success, error } = useToast()
-  const { beneficiaryId, currentBeneficiary } = useAuth()
+  const { beneficiaryId, currentBeneficiary, isDemoDataMode } = useAuth()
 
+  const [page, setPage] = useState(0)
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | undefined>(undefined)
   const [cancelModal, setCancelModal] = useState<{ isOpen: boolean; appId: string; refNum: string }>({
     isOpen: false,
@@ -35,13 +36,13 @@ export const MyApplications: React.FC = () => {
   })
 
   // Fetch applications
-  const { data, isLoading } = useQuery({
-    queryKey: ['my-applications', beneficiaryId, statusFilter],
+  const { data, isLoading, error: listError } = useQuery({
+    queryKey: ['my-applications', beneficiaryId, statusFilter, page],
     queryFn: () =>
       applicationsApi.listApplications({
         beneficiaryId: beneficiaryId || undefined,
         status: statusFilter,
-        page: 0,
+        page,
         size: 50,
       }),
   })
@@ -109,7 +110,7 @@ export const MyApplications: React.FC = () => {
               return (
                 <button
                   key={tab.label}
-                  onClick={() => setStatusFilter(tab.value)}
+                  onClick={() => { setPage(0); setStatusFilter(tab.value) }}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
                     isSelected
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -122,12 +123,12 @@ export const MyApplications: React.FC = () => {
             })}
           </div>
           <div className="text-xs text-slate-500 font-medium hidden sm:block">
-            Total Claims: <span className="font-semibold text-slate-800">{applications.length}</span>
+            Total Claims: <span className="font-semibold text-slate-800">{data?.totalElements ?? '—'}</span>
           </div>
         </div>
 
         <CardContent className="p-0">
-          {isLoading ? (
+          {listError ? <p role="alert" className="p-4">{listError.message}</p> : isLoading ? (
             <LoadingSpinner text="Retrieving citizen applications..." />
           ) : applications.length === 0 ? (
             <div className="p-8">
@@ -145,7 +146,7 @@ export const MyApplications: React.FC = () => {
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700 uppercase tracking-wider">
                   <tr>
                     <th className="px-6 py-3.5">Reference Number</th>
-                    <th className="px-6 py-3.5">Sanctioned Amount</th>
+                    <th className="px-6 py-3.5">Requested Amount</th>
                     <th className="px-6 py-3.5">Current Status</th>
                     <th className="px-6 py-3.5">Verification Stage</th>
                     <th className="px-6 py-3.5">Submitted On</th>
@@ -181,16 +182,21 @@ export const MyApplications: React.FC = () => {
                             : '—'}
                         </td>
                         <td className="px-6 py-4 text-xs text-slate-500">
-                          {formatDate(app.submittedAt || app.createdAt)}
+                          {app.submittedAt ? formatDate(app.submittedAt) : 'Draft'}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             <Link to={`/beneficiary/applications/${app.id}/track`}>
                               <Button variant="outline" size="sm" className="h-8 text-xs">
-                                Track Timeline <ArrowRight className="h-3 w-3 ml-1" />
+                                Track application <ArrowRight className="h-3 w-3 ml-1" />
                               </Button>
                             </Link>
 
+                            {!isDemoDataMode && <div className="flex flex-col items-start text-xs">
+                              <Link className="text-blue-700 underline" to={'/beneficiary/applications/' + app.id + '#supporting-documents'}>Documents</Link>
+                              <Link className="text-blue-700 underline" to={'/beneficiary/applications/' + app.id + '#application-compliance'}>Compliance</Link>
+                              <Link className="text-blue-700 underline" to={'/beneficiary/applications/' + app.id + '#application-finance'}>Disbursements</Link>
+                            </div>}
                             {isCancellable && (
                               <Button
                                 variant="ghost"
@@ -219,6 +225,12 @@ export const MyApplications: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      {(data?.totalPages ?? 0) > 1 && <nav aria-label="Application pages" className="flex items-center gap-3">
+        <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+        <span>Page {page + 1} of {data?.totalPages}</span>
+        <Button size="sm" variant="outline" disabled={page + 1 >= (data?.totalPages ?? 0)} onClick={() => setPage(page + 1)}>Next</Button>
+      </nav>}
 
       {/* Cancel Confirmation Dialog */}
       <ConfirmDialog

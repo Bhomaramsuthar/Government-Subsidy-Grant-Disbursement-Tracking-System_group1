@@ -1,7 +1,8 @@
 import React, { useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { schemesApi } from '@/api/schemes'
+import { getErrorMessage } from '@/api/client'
 import { applicationsApi } from '@/api/applications'
 import { beneficiariesApi } from '@/api/beneficiaries'
 import { applicationDocumentsApi } from '@/api/applicationDocuments'
@@ -25,8 +26,11 @@ import {
 export const ApplicationWizard: React.FC = () => {
   const { schemeId } = useParams<{ schemeId: string }>()
   const navigate = useNavigate()
+  const cache = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const draftId = params.get('draft')
   const { success, error, warning } = useToast()
-  const { beneficiaryId, currentBeneficiary, setBeneficiaryId, setCurrentBeneficiary } = useAuth()
+  const { beneficiaryId, currentBeneficiary: demoBeneficiary, setBeneficiaryId, setCurrentBeneficiary, isDemoDataMode } = useAuth()
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [requestedAmount, setRequestedAmount] = useState<number>(0)
@@ -42,24 +46,33 @@ export const ApplicationWizard: React.FC = () => {
     enabled: Boolean(schemeId),
   })
 
-  // Set default requested amount once scheme loads
+  const profile = useQuery({
+    queryKey: ['beneficiary', beneficiaryId],
+    enabled: !isDemoDataMode && Boolean(beneficiaryId),
+    queryFn: () => beneficiariesApi.getById(beneficiaryId),
+  })
+  const currentBeneficiary = isDemoDataMode ? demoBeneficiary : profile.data
+  const draft = useQuery({
+    queryKey: ['wizard-draft', draftId],
+    enabled: Boolean(draftId),
+    queryFn: () => applicationsApi.getApplication(draftId!),
+  })
+  const hydrated = React.useRef<string | null>(null)
   React.useEffect(() => {
-    if (scheme && requestedAmount === 0) {
-      setRequestedAmount(Number(scheme.minGrantAmount))
-      // Prepopulate eligibility inputs
-      const initialMap: Record<string, string> = {}
-      scheme.criteria?.forEach((c) => {
-        initialMap[c.criterionId] = c.expectedValue || ''
-      })
-      setEligibilityData(initialMap)
-    }
-  }, [scheme, requestedAmount])
+    if (!scheme || (draftId && !draft.data)) return
+    const key = draftId || scheme.id
+    if (hydrated.current === key) return
+    hydrated.current = key
+    setRequestedAmount(Number(draft.data?.requestedAmount ?? scheme.minGrantAmount))
+    const answers = draft.data?.draftEligibilityData
+    setEligibilityData(answers ? JSON.parse(answers) : {})
+  }, [scheme, draftId, draft.data])
 
   // Fetch all beneficiaries if no active beneficiary is selected
   const { data: allBeneficiaries } = useQuery({
     queryKey: ['beneficiaries-list-for-wizard'],
     queryFn: () => beneficiariesApi.listAll(0, 50),
-    enabled: !beneficiaryId,
+    enabled: isDemoDataMode && !beneficiaryId,
   })
 
   const handleCriterionChange = (criterionId: string, val: string) => {
@@ -67,7 +80,7 @@ export const ApplicationWizard: React.FC = () => {
   }
 
   const handleProceedToCriteria = () => {
-    if (!beneficiaryId) {
+    if (!beneficiaryId || (!isDemoDataMode && !profile.data)) {
       warning('Please choose or register a citizen identity first.', 'Citizen ID Required')
       return
     }
@@ -95,8 +108,8 @@ export const ApplicationWizard: React.FC = () => {
     setStep(3)
   }
 
-  const handleSubmitApplication = async () => {
-    if (!declarationAgreed) {
+  const handleSubmitApplication = async (submit = true) => {
+    if (submit && !declarationAgreed) {
       warning('You must accept the statutory citizen declaration to proceed.', 'Declaration Required')
       return
     }
@@ -105,40 +118,57 @@ export const ApplicationWizard: React.FC = () => {
     try {
       setIsSubmitting(true)
 
-      // Step 1: Create Draft
-      const draft = await applicationsApi.createDraft({
-        beneficiaryId,
-        schemeId: scheme.id,
-        requestedAmount,
-        eligibilityData,
-      })
+      const details = { requestedAmount, eligibilityData }
+      const saved = draftId
+        ? await applicationsApi.updateDraft(draftId, details)
+        : await applicationsApi.createDraft({ ...details, beneficiaryId, schemeId: scheme.id })
+      hydrated.current = saved.id
+      cache.setQueryData(['wizard-draft', saved.id], saved)
+      setParams({ draft: saved.id }, { replace: true })
+      void cache.invalidateQueries({ queryKey: ['my-applications'] })
+      void cache.invalidateQueries({ queryKey: ['beneficiary'] })
 
       for (const file of supportingFiles) {
-        await applicationDocumentsApi.upload(draft.id, beneficiaryId, file, 'Beneficiary supporting evidence', '')
+        await applicationDocumentsApi.upload(saved.id, beneficiaryId, file, 'Beneficiary supporting evidence', '')
+        setSupportingFiles(files => files.filter(pending => pending !== file))
+      }
+
+      if (!submit) {
+        success('Your draft and uploaded documents were saved.', 'Draft Saved')
+        return
       }
 
       // Step 2: Submit Draft (triggers automated post-submission eligibility review & verification workflow)
-      await applicationsApi.submitApplication(draft.id)
+      await applicationsApi.submitApplication(saved.id)
+      void cache.invalidateQueries({ queryKey: ['beneficiary-metrics'] })
+      void cache.invalidateQueries({ queryKey: ['beneficiary-inbox'] })
+      void cache.invalidateQueries({ queryKey: ['my-applications'] })
 
       success(
-        `Application ${draft.referenceNumber} successfully registered and submitted for automated eligibility evaluation!`,
+        `Application ${saved.referenceNumber} successfully registered and submitted for automated eligibility evaluation!`,
         'Application Submitted'
       )
 
       // Navigate to Tracker
-      navigate(`/beneficiary/applications/${draft.id}/track`)
-    } catch (err: any) {
-      error(err.message || 'Failed to submit application', 'Submission Error')
+      navigate(`/beneficiary/applications/${saved.id}/track`)
+    } catch (err) {
+      error(getErrorMessage(err), submit ? 'Submission error' : 'Draft save error')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  if (schemeLoading) {
+  if (draftId && (draft.isError || (draft.data && (draft.data.schemeId !== schemeId || draft.data.status !== 'DRAFT')))) {
+    return <p role="alert">{draft.error?.message || 'This draft cannot be edited here.'}</p>
+  }
+
+  if (profile.error) return <p role="alert">{getErrorMessage(profile.error)}</p>
+
+  if (schemeLoading || profile.isLoading || (draftId && draft.isPending)) {
     return <LoadingSpinner text="Initializing subsidy grant application form..." />
   }
 
-  if (!scheme) {
+  if (!scheme || scheme.status !== 'ACTIVE') {
     return (
       <div className="p-8 text-center space-y-4">
         <h2 className="text-xl font-bold text-slate-800">Scheme Not Found</h2>
@@ -191,7 +221,7 @@ export const ApplicationWizard: React.FC = () => {
       {step === 1 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 1: Sanctioned Grant Amount & Applicant Details</CardTitle>
+            <CardTitle>Step 1: Requested amount and applicant details</CardTitle>
             <CardDescription>
               Specify your grant funding requirement for <span className="font-semibold text-slate-800">{scheme.name}</span>.
             </CardDescription>
@@ -289,7 +319,7 @@ export const ApplicationWizard: React.FC = () => {
       {step === 2 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 2: Statutory Eligibility Questionnaire</CardTitle>
+            <CardTitle>Step 2: Eligibility questionnaire</CardTitle>
             <CardDescription>
               Provide responses to the criteria configured under <span className="font-semibold text-slate-800">{scheme.name}</span>. Responses are scored by the SGDTS Eligibility Engine.
             </CardDescription>
@@ -313,7 +343,7 @@ export const ApplicationWizard: React.FC = () => {
                             {crit.mandatory && <span className="text-rose-500 ml-1">*</span>}
                           </label>
                           <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                            ID: {crit.criterionId} | Rule: {crit.type} | Weight: {crit.weight} pts
+                            {crit.type.replaceAll('_', ' ').toLowerCase()}
                           </div>
                         </div>
                         {crit.mandatory ? (
@@ -322,7 +352,7 @@ export const ApplicationWizard: React.FC = () => {
                           </span>
                         ) : (
                           <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
-                            Score Weight: {crit.weight}
+                            Optional
                           </span>
                         )}
                       </div>
@@ -369,6 +399,7 @@ export const ApplicationWizard: React.FC = () => {
               <Button variant="outline" size="sm" onClick={() => setStep(1)} leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
                 Previous Step
               </Button>
+              <Button variant="outline" size="sm" disabled={isSubmitting} onClick={() => void handleSubmitApplication(false)}>Save draft</Button>
               <Button variant="primary" size="sm" onClick={handleProceedToReview} rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
                 Proceed to Review & Affirmation
               </Button>
@@ -381,7 +412,7 @@ export const ApplicationWizard: React.FC = () => {
       {step === 3 && (
         <Card>
           <CardHeader>
-            <CardTitle>Step 3: Review Application & Statutory Affirmation</CardTitle>
+            <CardTitle>Step 3: Review application</CardTitle>
             <CardDescription>
               Carefully verify your application parameters before submission to the automated verification pipeline.
             </CardDescription>
@@ -463,7 +494,7 @@ export const ApplicationWizard: React.FC = () => {
                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                 />
                 <span className="text-xs text-blue-950 font-medium leading-relaxed">
-                  I hereby solemnly affirm that the demographic details and eligibility declarations submitted above are true, complete, and authentic. I understand that false statements will cause immediate rejection and legal disqualification under the National Direct Benefit Transfer Act.
+                  I confirm that the information and documents in this application are accurate and complete.
                 </span>
               </label>
             </div>
@@ -478,12 +509,13 @@ export const ApplicationWizard: React.FC = () => {
               >
                 Previous Step
               </Button>
+              <Button variant="outline" disabled={isSubmitting} onClick={() => void handleSubmitApplication(false)}>Save draft</Button>
               <Button
                 variant="primary"
                 size="md"
-                onClick={handleSubmitApplication}
+                onClick={() => { if (window.confirm('Submit this application for review?')) void handleSubmitApplication() }}
                 isLoading={isSubmitting}
-                disabled={!declarationAgreed}
+                disabled={!declarationAgreed || isSubmitting}
                 rightIcon={<Send className="h-4 w-4" />}
               >
                 Submit Formal Application

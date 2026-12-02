@@ -20,4 +20,5 @@ public interface ComplianceReminderLogRepository extends JpaRepository<Complianc
     boolean existsByRequirementIdAndReminderTypeAndScheduledDate(UUID requirementId,String reminderType,java.time.LocalDate scheduledDate);
 
     List<ComplianceReminderLog> findByRequirementId(UUID requirementId);
+    long countByDeliveryStatus(String status);
 }

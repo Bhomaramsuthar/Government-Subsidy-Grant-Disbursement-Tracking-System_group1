@@ -26,6 +26,95 @@ public class FundUtilizationService {
     private final FundUtilizationRepository fundUtilizationRepository;
     private final ApplicationService applicationService;
 
+    private final com.sgdts.sgdts.security.ApplicationAccessService access;
+    private final com.sgdts.sgdts.documents.ApplicationDocumentRepository documents;
+    private final com.sgdts.sgdts.audit.OperationalAuditService audit;
+
+
+    @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<FundUtilizationResponse> list(
+            com.sgdts.sgdts.security.AccountPrincipal actor, UUID applicationId,
+            UtilizationVerificationStatus status, org.springframework.data.domain.Pageable page) {
+        if (actor == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Authentication is required");
+        }
+        org.springframework.data.jpa.domain.Specification<FundUtilization> scope = switch (actor.role()) {
+            case FINANCE_OFFICER -> {
+                if (actor.officerId() == null) {
+                    throw new org.springframework.security.access.AccessDeniedException("Officer identity is required");
+                }
+                var ids = access.assignedApplicationIds(actor);
+                if (ids.isEmpty()) yield (root, query, cb) -> cb.disjunction();
+                yield (root, query, cb) -> root.get("applicationId").in(ids);
+            }
+            case ADMINISTRATOR, AUDITOR -> (root, query, cb) -> cb.conjunction();
+            default -> throw new org.springframework.security.access.AccessDeniedException("Utilization workspace access is restricted");
+        };
+        if (applicationId != null) {
+            scope = scope.and((root, query, cb) -> cb.equal(root.get("applicationId"), applicationId));
+        }
+        if (status != null) {
+            scope = scope.and((root, query, cb) -> cb.and(cb.equal(root.get("verificationStatus"), status),
+                    cb.or(cb.isNull(root.get("category")), cb.notEqual(root.get("category"), "STAGE_DISBURSEMENT"))));
+        }
+        var result = fundUtilizationRepository.findAll(scope, page);
+        var totals = approvedTotals(result.getContent());
+        return result.map(record -> responseWithStageTotals(record, totals));
+    }
+
+    public FundUtilizationResponse submit(RecordUtilizationRequest request,
+                                          com.sgdts.sgdts.security.AccountPrincipal actor) {
+        if (actor == null || switch (actor.role()) {
+            case BENEFICIARY, FINANCE_OFFICER, ADMINISTRATOR -> false;
+            default -> true;
+        }) {
+            throw new org.springframework.security.access.AccessDeniedException("Utilization reporting is restricted");
+        }
+        access.requireRead(request.getApplicationId(), actor);
+        if (request.getDisbursementStageId() == null) {
+            throw new BusinessException("Select a disbursed stage for the submission");
+        }
+        if (request.getEvidenceDocumentId() != null && documents
+                .findByIdAndApplicationId(request.getEvidenceDocumentId(), request.getApplicationId())
+                .filter(document -> document.isCurrentVersion())
+                .isEmpty()) {
+            throw new BusinessException("Attach a current document from this application");
+        }
+        request.setRecordedBy(actor.officerId() != null ? actor.officerId()
+                : actor.beneficiaryId() != null ? actor.beneficiaryId().toString() : actor.email());
+        var result = recordUtilization(request);
+        audit.record(actor, "UTILIZATION_SUBMITTED", "FUND_UTILIZATION", result.getId(),
+                result.getApplicationId(), null, "SUCCESS", null);
+        return result;
+    }
+
+    public FundUtilizationResponse decide(UUID id, boolean approved, String reason,
+                                          com.sgdts.sgdts.security.AccountPrincipal actor) {
+        if (actor == null || actor.role() != com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER
+                || actor.officerId() == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Only an assigned Finance Officer may decide utilization");
+        }
+        var submission = findUtilization(id);
+        access.requireRead(submission.getApplicationId(), actor);
+        if ("STAGE_DISBURSEMENT".equals(submission.getCategory())
+                || submission.getVerificationStatus() != UtilizationVerificationStatus.PENDING) {
+            throw new com.sgdts.sgdts.common.ConflictException("Only pending utilization submissions may be reviewed");
+        }
+        if (actor.officerId().equalsIgnoreCase(submission.getRecordedBy())) {
+            throw new org.springframework.security.access.AccessDeniedException("Submitters cannot decide their own utilization");
+        }
+        if (reason == null || reason.isBlank() || reason.length() > 1000) {
+            throw new BusinessException("Enter a decision reason of up to 1000 characters");
+        }
+        submission.setVerificationStatus(approved ? UtilizationVerificationStatus.VERIFIED : UtilizationVerificationStatus.REJECTED);
+        submission.setReviewedBy(actor.officerId());
+        submission.setReviewedAt(java.time.LocalDateTime.now());
+        submission.setReviewReason(reason.trim());
+        audit.record(actor, approved ? "UTILIZATION_APPROVED" : "UTILIZATION_REJECTED",
+                "FUND_UTILIZATION", id, submission.getApplicationId(), reason, "SUCCESS", null);
+        return FundUtilizationResponse.from(fundUtilizationRepository.save(submission));
+    }
+
     public FundUtilizationResponse recordUtilization(RecordUtilizationRequest request) {
         // Validate application exists
         applicationService.findApplication(request.getApplicationId());
@@ -69,6 +158,7 @@ public class FundUtilizationService {
                 .category(request.getCategory())
                 .description(request.getDescription())
                 .recordedBy(request.getRecordedBy())
+                .evidenceDocumentId(request.getEvidenceDocumentId())
                 .verificationStatus(UtilizationVerificationStatus.PENDING)
                 .build();
 
@@ -106,16 +196,37 @@ public class FundUtilizationService {
 
     @Transactional(readOnly = true)
     public List<FundUtilizationResponse> listByApplication(UUID applicationId) {
-        return fundUtilizationRepository.findByApplicationId(applicationId).stream()
-                .map(FundUtilizationResponse::from)
-                .toList();
+        var records = fundUtilizationRepository.findByApplicationId(applicationId);
+        var totals = approvedTotals(records);
+        return records.stream().map(record -> responseWithStageTotals(record, totals)).toList();
+    }
+
+    private java.util.Map<UUID, BigDecimal> approvedTotals(List<FundUtilization> records) {
+        var ids = records.stream().map(FundUtilization::getDisbursementStageId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return java.util.Map.of();
+        return fundUtilizationRepository.approvedByStages(ids).stream().collect(java.util.stream.Collectors.toMap(
+                FundUtilizationRepository.StageTotals::getStageId, FundUtilizationRepository.StageTotals::getApproved));
+    }
+
+    private FundUtilizationResponse responseWithStageTotals(FundUtilization record, java.util.Map<UUID, BigDecimal> totals) {
+        var response = FundUtilizationResponse.from(record);
+        if (record.getDisbursementStageId() != null) {
+            var approved = totals.getOrDefault(record.getDisbursementStageId(), BigDecimal.ZERO);
+            var disbursed = record.getAmountDisbursed();
+            response.setStageApprovedAmount(approved);
+            response.setStageRemainingBalance(disbursed.subtract(approved));
+            response.setStageApprovedPercentage(disbursed.signum() == 0 ? BigDecimal.ZERO.setScale(2)
+                    : approved.movePointRight(2).divide(disbursed, 2, RoundingMode.HALF_UP));
+        }
+        return response;
     }
 
     @Transactional(readOnly = true)
     public List<FundUtilizationResponse> listByStage(UUID stageId) {
-        return fundUtilizationRepository.findByDisbursementStageId(stageId).stream()
-                .map(FundUtilizationResponse::from)
-                .toList();
+        var records = fundUtilizationRepository.findByDisbursementStageId(stageId);
+        var totals = approvedTotals(records);
+        return records.stream().map(record -> responseWithStageTotals(record, totals)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -134,11 +245,10 @@ public class FundUtilizationService {
             recordCount = fundUtilizationRepository.count();
         }
 
-        double percentage = 0.0;
+        BigDecimal percentage = BigDecimal.ZERO;
         if (totalDisbursed != null && totalDisbursed.compareTo(BigDecimal.ZERO) > 0 && totalUtilized != null) {
             percentage = totalUtilized.multiply(BigDecimal.valueOf(100))
-                    .divide(totalDisbursed, 2, RoundingMode.HALF_UP)
-                    .doubleValue();
+                    .divide(totalDisbursed, 2, RoundingMode.HALF_UP);
         }
 
         BigDecimal pending = BigDecimal.ZERO;

@@ -35,6 +35,9 @@ public class GrantApplication {
     @Column(nullable = false)
     private UUID beneficiaryId;
 
+    @Column(updatable = false)
+    private UUID jurisdictionLocalityId;
+
     @Column(nullable = false)
     private UUID schemeId;
 

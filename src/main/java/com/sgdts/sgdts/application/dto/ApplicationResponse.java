@@ -21,6 +21,7 @@ public class ApplicationResponse {
     private int schemeConfigVersion;
     private BigDecimal requestedAmount;
     private ApplicationStatus status;
+    private String draftEligibilityData;
     private LocalDateTime submittedAt;
     private UUID eligibilityAssessmentId;
     private String currentVerificationStage;
@@ -37,6 +38,7 @@ public class ApplicationResponse {
                 .schemeConfigVersion(app.getSchemeConfigVersion())
                 .requestedAmount(app.getRequestedAmount())
                 .status(app.getStatus())
+                .draftEligibilityData(app.getStatus() == ApplicationStatus.DRAFT ? app.getEligibilityData() : null)
                 .submittedAt(app.getSubmittedAt())
                 .eligibilityAssessmentId(app.getEligibilityAssessmentId())
                 .currentVerificationStage(app.getCurrentVerificationStage())

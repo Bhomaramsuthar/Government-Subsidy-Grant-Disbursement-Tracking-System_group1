@@ -17,7 +17,12 @@ public class SanctionController {
     private final SanctionService service;
 
     public enum Action { APPROVE, REJECT, RETURN_FOR_CLARIFICATION, REQUEST_ADDITIONAL_DOCUMENTS, REQUEST_ADDITIONAL_VERIFICATION, ESCALATE }
-    public record Determination(@NotNull Action decision, BigDecimal amount, @NotBlank @Size(min=8,max=2000) String reason) {}
+    public record Determination(@NotNull Action decision, BigDecimal amount, @NotBlank @Size(min=8,max=2000) String reason,
+            @Size(max = 2000) String beneficiaryInstructions) {
+        public Determination(Action decision, BigDecimal amount, String reason) {
+            this(decision, amount, reason, null);
+        }
+    }
     public record OrderView(UUID id, String orderReference, String applicationReference, String beneficiaryName,
             String schemeName, BigDecimal sanctionedAmount, String sanctionedBy, LocalDateTime sanctionedAt,
             String remarks, String decision, String resultingStatus, String financeStatus, String validatedBy, LocalDateTime validatedAt, String recordedBy, LocalDateTime recordedAt, boolean existingPlan) {

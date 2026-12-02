@@ -26,6 +26,7 @@ export function SanctionReview({task,finance,onSaved}:{task:TaskResponse;finance
   const [decision,setDecision]=useState<Decision>('APPROVE')
   const [amount,setAmount]=useState('')
   const [reason,setReason]=useState('')
+  const [beneficiaryInstructions, setBeneficiaryInstructions] = useState('')
   const [receipt,setReceipt]=useState('')
   const [source,setSource]=useState({reference:'',authority:'',date:''})
   const [printError,setPrintError]=useState('')
@@ -59,7 +60,7 @@ export function SanctionReview({task,finance,onSaved}:{task:TaskResponse;finance
         return 'Original order recorded and sent for independent financial validation.'
       }
       const result=await apiClient.post<ApiResponse<string>>(path+'/sanction-decisions',{
-        decision,reason:reason.trim(),amount:decision==='APPROVE'?amount:null,
+        decision,reason:reason.trim(),beneficiaryInstructions,amount:decision==='APPROVE'?amount:null,
       })
       return 'Decision recorded · '+result.data.data.replace(/_/g,' ').toLowerCase()
     },
@@ -102,6 +103,7 @@ export function SanctionReview({task,finance,onSaved}:{task:TaskResponse;finance
           {Object.entries(decisions).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>}
         {decision==='APPROVE' && <label>Sanction amount (₹)<input className={field} inputMode="decimal" type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>}
         <label className="sm:col-span-2">Reasons and required next action<textarea className={field} minLength={8} maxLength={2000} required value={reason} onChange={e=>setReason(e.target.value)}/></label>
+        {!task.historicalOrderReview && ['RETURN_FOR_CLARIFICATION','REQUEST_ADDITIONAL_DOCUMENTS','REQUEST_ADDITIONAL_VERIFICATION'].includes(decision) && <label className="sm:col-span-2">Instructions visible to the beneficiary<textarea className={field} maxLength={2000} value={beneficiaryInstructions} onChange={e=>setBeneficiaryInstructions(e.target.value)} /></label>}
         <Button type="submit" disabled={save.isPending || reason.trim().length<8}>{task.historicalOrderReview?"Record original order":decisions[decision]}</Button>
       </form>)}
     {receipt && <p role="status" className="text-green-800">{receipt}</p>}

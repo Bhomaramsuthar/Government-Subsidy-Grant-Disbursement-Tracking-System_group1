@@ -25,6 +25,7 @@ public class BeneficiaryResponse {
     private String district;
     private String state;
     private LocalDate dateOfBirth;
+    private Integer age;
     private ProfileStatus profileStatus;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -39,6 +40,7 @@ public class BeneficiaryResponse {
                 .district(b.getDistrict())
                 .state(b.getState())
                 .dateOfBirth(b.getDateOfBirth())
+                .age(b.getDateOfBirth() == null ? null : java.time.Period.between(b.getDateOfBirth(), LocalDate.now()).getYears())
                 .profileStatus(b.getProfileStatus())
                 .createdAt(b.getCreatedAt())
                 .updatedAt(b.getUpdatedAt())

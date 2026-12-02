@@ -1,9 +1,15 @@
 import React from 'react'
 import { useAuth } from '@/context/AuthContext'
-import { Landmark, CheckCircle2, AlertTriangle, Database } from 'lucide-react'
+import { Landmark, CheckCircle2, AlertTriangle, Database, Bell } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { NotificationInbox, useNotificationCount } from '@/pages/beneficiary/NotificationCenter'
 
 export const Topbar: React.FC = () => {
   const { role, officerId, currentBeneficiary, backendOnline, isDemoDataMode } = useAuth()
+  const count = useNotificationCount()
+  const [open, setOpen] = React.useState(false)
+  const location = useLocation()
+  React.useEffect(() => setOpen(false), [location.key])
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
@@ -30,6 +36,19 @@ export const Topbar: React.FC = () => {
 
         {/* Right Info: Live System Badge & Current Role Context */}
         <div className="flex items-center gap-4">
+          {!isDemoDataMode && <div className="relative">
+            <button type="button" className="flex items-center gap-1 rounded-lg border p-2"
+              aria-label={count.data == null ? 'Notifications' : `Notifications, ${count.data} unread`}
+              aria-expanded={open} aria-controls="notification-panel" onClick={() => setOpen(!open)}>
+              <Bell className="h-4 w-4" />
+              {Boolean(count.data) && <span className="text-xs font-semibold">{count.data}</span>}
+            </button>
+            {open && <section id="notification-panel" aria-label="Recent notifications"
+              className="fixed inset-x-3 top-16 max-h-[70vh] overflow-y-auto rounded-lg border bg-white p-4 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-96">
+              <NotificationInbox compact />
+              <Link className="mt-3 block text-sm font-medium text-blue-700 underline" to="/notifications">View all notifications</Link>
+            </section>}
+          </div>}
           {/* Status Badge */}
           {isDemoDataMode ? (
             <div className="hidden md:flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-300">

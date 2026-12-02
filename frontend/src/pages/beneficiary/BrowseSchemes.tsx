@@ -8,21 +8,18 @@ import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { formatCurrency } from '@/lib/utils'
-import { Search, Layers, ArrowRight, CheckCircle2, ShieldCheck, Info } from 'lucide-react'
+import { Search, Layers, ArrowRight, CheckCircle2, Info } from 'lucide-react'
 
 export const BrowseSchemes: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('')
+  const [page, setPage] = useState(0)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['browse-schemes'],
-    queryFn: () => schemesApi.listSchemes('ACTIVE', 0, 100),
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['browse-schemes', searchTerm, page],
+    queryFn: () => schemesApi.listSchemes('ACTIVE', page, 12, searchTerm),
   })
 
-  const schemes = data?.content || []
-  const filtered = schemes.filter((s) =>
-    s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (s.description && s.description.toLowerCase().includes(searchTerm.toLowerCase()))
-  )
+  const filtered = data?.content || []
 
   return (
     <div className="space-y-6">
@@ -38,15 +35,17 @@ export const BrowseSchemes: React.FC = () => {
         </div>
         <div className="w-full md:w-72">
           <Input
+            aria-label="Search scheme names and descriptions"
             placeholder="Search schemes by name or objective..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => { setSearchTerm(e.target.value); setPage(0) }}
+            maxLength={160}
             className="h-10 text-xs"
           />
         </div>
       </div>
 
-      {isLoading ? (
+      {error ? <p role="alert">{error.message}</p> : isLoading ? (
         <LoadingSpinner text="Loading eligible government schemes..." />
       ) : filtered.length === 0 ? (
         <EmptyState
@@ -74,7 +73,7 @@ export const BrowseSchemes: React.FC = () => {
                 </div>
                 <CardTitle className="text-base mt-2">{scheme.name}</CardTitle>
                 <CardDescription className="line-clamp-2 mt-1">
-                  {scheme.description || 'Public entitlement grant sponsored by National DBT Directorate.'}
+                  {scheme.description || 'No description provided.'}
                 </CardDescription>
               </CardHeader>
 
@@ -93,17 +92,14 @@ export const BrowseSchemes: React.FC = () => {
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-600" />
                     {scheme.criteria?.length || 0} Eligibility Conditions
                   </span>
-                  <span className="flex items-center gap-1 font-medium">
-                    <ShieldCheck className="h-3.5 w-3.5 text-indigo-600" />
-                    {scheme.routingRules?.length || 0} Verification Tiers
-                  </span>
+
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                   <Link to={`/beneficiary/schemes/${scheme.id}`} className="flex-1">
                     <Button variant="outline" size="sm" className="w-full text-xs">
-                      View Dossier
+                      View scheme
                     </Button>
                   </Link>
                   <Link to={`/beneficiary/apply/${scheme.id}`} className="flex-1">
@@ -122,6 +118,11 @@ export const BrowseSchemes: React.FC = () => {
           ))}
         </div>
       )}
+      {(data?.totalPages ?? 0) > 1 && <nav aria-label="Scheme results pages" className="flex items-center gap-3">
+        <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
+        <span>Page {page + 1} of {data?.totalPages}</span>
+        <Button size="sm" variant="outline" disabled={page + 1 >= (data?.totalPages ?? 0)} onClick={() => setPage(page + 1)}>Next</Button>
+      </nav>}
     </div>
   )
 }

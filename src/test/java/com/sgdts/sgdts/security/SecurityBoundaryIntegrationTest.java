@@ -22,7 +22,7 @@ import java.util.UUID;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "sgdts.cors.allowed-origins=https://portal.example.test")
 @AutoConfigureMockMvc
 class SecurityBoundaryIntegrationTest {
     @Autowired MockMvc mvc;
@@ -35,6 +35,39 @@ class SecurityBoundaryIntegrationTest {
     @Autowired ApplicationRepository applications;
 
     @BeforeEach void clean(){sessions.deleteAll();accounts.deleteAll();tasks.deleteAll();workflows.deleteAll();applications.deleteAll();}
+
+    @Test void allowedCorsOriginCanPreflightWithBearerHeader() throws Exception {
+        mvc.perform(options("/api/v1/verification/tasks")
+                        .header("Origin", "https://portal.example.test")
+                        .header("Access-Control-Request-Method", "GET")
+                        .header("Access-Control-Request-Headers", "Authorization"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://portal.example.test"))
+                .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(options("/api/v1/verification/tasks")
+                        .header("Origin", "https://untrusted.example.test")
+                        .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
+    @Test void malformedLoginReturnsSafeClientErrorAndIsRateLimited() throws Exception {
+        for (int attempt = 0; attempt < 16; attempt++) {
+            var result = mvc.perform(post("/api/v1/auth/login")
+                    .with(request -> {
+                        request.setRemoteAddr("192.0.2.40");
+                        return request;
+                    })
+                    .contentType(MediaType.APPLICATION_JSON).content("{"))
+                    .andExpect(header().exists("X-Correlation-ID"));
+            if (attempt < 15) {
+                result.andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.message").value("Malformed request"));
+            } else {
+                result.andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+            }
+        }
+    }
 
     private String login(String email,String officerId,SgdtsRole role) throws Exception {
         accounts.save(UserAccount.builder().email(email).passwordHash(encoder.encode("test-password"))
@@ -79,6 +112,9 @@ class SecurityBoundaryIntegrationTest {
         mvc.perform(get("/api/v1/verification/tasks").param("officerId","OFFICER-FIELD-A")
                         .header("Authorization","Bearer "+token))
                 .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/verification/tasks").param("size","101")
+                        .header("Authorization","Bearer "+token))
+                .andExpect(status().isBadRequest());
     }
 
     @Test void onlyAssignedOfficerCanRecordDecision() throws Exception {
@@ -108,6 +144,9 @@ class SecurityBoundaryIntegrationTest {
         mvc.perform(get("/api/v1/applications/"+app.getId()).header("Authorization","Bearer "+token))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/applications/"+app.getId()+"/documents").header("Authorization","Bearer "+token))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/applications/"+app.getId()+"/documents/"+UUID.randomUUID()+"/content")
+                        .header("Authorization","Bearer "+token))
                 .andExpect(status().isForbidden());
     }
 }

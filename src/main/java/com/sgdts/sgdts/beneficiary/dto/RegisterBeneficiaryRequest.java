@@ -15,10 +15,12 @@ import java.time.LocalDate;
 public class RegisterBeneficiaryRequest {
 
     @NotBlank(message = "Full name is required")
+    @Size(max = 255)
     private String fullName;
 
     @Email(message = "Email must be valid")
     @NotBlank(message = "Email is required")
+    @Size(max = 254)
     private String email;
 
     @NotBlank(message = "Phone is required")
@@ -26,12 +28,15 @@ public class RegisterBeneficiaryRequest {
     private String phone;
 
     @NotBlank(message = "Address is required")
+    @Size(max = 1000)
     private String address;
 
     @NotBlank(message = "District is required")
+    @Size(max = 255)
     private String district;
 
     @NotBlank(message = "State is required")
+    @Size(max = 255)
     private String state;
 
     @NotNull(message = "Date of birth is required")

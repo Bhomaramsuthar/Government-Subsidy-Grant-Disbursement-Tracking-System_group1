@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { applicationsApi } from '@/api/applications'
 import { HistoricalOrders } from './HistoricalOrders'
+import { CaseLocalityForm, JurisdictionSelector } from './AdminUsers'
 import { verificationApi } from '@/api/verification'
 import { officerWorkspaceApi } from '@/api/officerWorkspace'
 import { useAuth } from '@/context/AuthContext'
@@ -24,10 +25,15 @@ export const VerificationManagement: React.FC = () => {
   const [inputAppId, setInputAppId] = useState('')
   const [officerByTask, setOfficerByTask] = useState<Record<string, string>>({})
   const [reasonByTask,setReasonByTask]=useState<Record<string,string>>({})
-  const [profileForm,setProfileForm]=useState({officerId:'',displayName:'',officerType:'FIELD_VERIFICATION',stateCode:'',districtCode:'',blockCode:''})
   const [checklistForm,setChecklistForm]=useState({taskId:'',key:'',requirementName:'',description:'',instructions:'',mandatory:true})
   const {isDemoDataMode}=useAuth()
-  const {data:profiles=[]}=useQuery({queryKey:['officer-profiles'],queryFn:officerWorkspaceApi.profiles,enabled:!isDemoDataMode})
+  const [jurisdiction, setJurisdiction] = useState({ state: '', district: '' })
+  const [officerSearch, setOfficerSearch] = useState('')
+  const {data:profiles=[], isFetching: loadingOfficers, error: officerError}=useQuery({
+    queryKey:['officer-profiles',jurisdiction,officerSearch],
+    queryFn:()=>officerWorkspaceApi.profiles(jurisdiction.state,jurisdiction.district,officerSearch),
+    enabled:!isDemoDataMode && !!jurisdiction.state,
+  })
 
   // Recent applications under verification
   const { data: appsData, isLoading: appsLoading } = useQuery({
@@ -55,7 +61,6 @@ export const VerificationManagement: React.FC = () => {
     ['OFFICER-FINANCE', 'Finance Sanction Officer · Maker'], ['OFFICER-FINANCE-02', 'Finance Sanction Officer · Checker'], ['OFFICER-001', 'General Verification Officer'],
   ]
   const officersForStage=(stage:string):[string,string][]=>{const type=stage==='INITIAL_REVIEW'?'FIELD_COORDINATOR':stage==='FIELD_VERIFICATION'?'FIELD_VERIFICATION':stage==='DISTRICT_REVIEW'?'DISTRICT_NODAL':stage==='SENIOR_APPROVAL'?'STATE_REVIEW':stage==='FINANCE_REVIEW'?'FINANCE_SANCTION':'';return isDemoDataMode?demoOfficers.filter(([id])=>type==='FIELD_COORDINATOR'?id.includes('FIELD'):type==='FIELD_VERIFICATION'?id.includes('FIELD'):type==='DISTRICT_NODAL'?id.includes('DISTRICT'):type==='STATE_REVIEW'?id.includes('STATE'):id.includes('FINANCE')):profiles.filter(p=>p.active&&p.officerType===type).map(p=>[p.officerId,`${p.displayName} · ${p.officerType.replace(/_/g,' ')}`] as [string,string])}
-  const profileMutation=useMutation({mutationFn:()=>officerWorkspaceApi.createProfile(profileForm),onSuccess:()=>{setProfileForm({officerId:'',displayName:'',officerType:'FIELD_VERIFICATION',stateCode:'',districtCode:'',blockCode:''});client.invalidateQueries({queryKey:['officer-profiles']});toast.success('Officer profile created and eligible for stage assignments.','Profile registered')},onError:(e:Error)=>toast.error(e.message,'Profile registration failed')})
   const checklistMutation=useMutation({mutationFn:()=>officerWorkspaceApi.configureChecklist(checklistForm.taskId||workflow?.tasks?.find(t=>t.stage==='FIELD_VERIFICATION')?.id||workflow?.tasks?.[0]?.id||'',checklistForm.key,checklistForm),onSuccess:()=>{client.invalidateQueries({queryKey:['admin-workflow-inspect',selectedAppId]});toast.success('Requirement saved for this scheme and new verification tasks.','Checklist updated')},onError:(e:Error)=>toast.error(e.message,'Checklist update failed')})
 
   return (
@@ -71,7 +76,6 @@ export const VerificationManagement: React.FC = () => {
       </div>
 
       {!isDemoDataMode && <HistoricalOrders officers={officersForStage('SENIOR_APPROVAL')} inspect={setSelectedAppId}/>}
-      {!isDemoDataMode&&<Card><CardHeader><CardTitle className="text-base">Officer profiles and jurisdiction</CardTitle><CardDescription>Profiles must match an existing login account role. District and state codes define the officer's assignment boundary.</CardDescription></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"><Input label="Account officer ID" value={profileForm.officerId} onChange={e=>setProfileForm(p=>({...p,officerId:e.target.value}))} placeholder="Must match existing officer account"/><Input label="Officer name" value={profileForm.displayName} onChange={e=>setProfileForm(p=>({...p,displayName:e.target.value}))}/><label className="text-xs font-semibold text-slate-700">Officer function<select className="mt-1 block h-10 w-full rounded border border-slate-300 bg-white px-3 text-sm" value={profileForm.officerType} onChange={e=>setProfileForm(p=>({...p,officerType:e.target.value}))}>{['FIELD_COORDINATOR','FIELD_VERIFICATION','DISTRICT_NODAL','STATE_REVIEW','FINANCE_SANCTION'].map(x=><option key={x}>{x}</option>)}</select></label><Input label="State code" value={profileForm.stateCode} onChange={e=>setProfileForm(p=>({...p,stateCode:e.target.value}))}/><Input label="District code" value={profileForm.districtCode} onChange={e=>setProfileForm(p=>({...p,districtCode:e.target.value}))}/><Input label="Block code (optional)" value={profileForm.blockCode} onChange={e=>setProfileForm(p=>({...p,blockCode:e.target.value}))}/></div><Button className="mt-3" disabled={profileMutation.isPending||Object.values(profileForm).slice(0,5).some(v=>!v.trim())} onClick={()=>profileMutation.mutate()}>{profileMutation.isPending?'Saving profile…':'Register officer profile'}</Button><div className="mt-4 flex flex-wrap gap-2">{profiles.filter(p=>p.active).map(p=><span key={p.officerId} className="rounded-full bg-slate-100 px-3 py-1 text-xs">{p.displayName} · {p.officerType.replace(/_/g,' ')} · {p.districtCode}/{p.stateCode}</span>)}</div></CardContent></Card>}
 
       <div className="grid grid-cols-1 gap-6">
         <Card className="w-full">
@@ -141,7 +145,19 @@ export const VerificationManagement: React.FC = () => {
         </Card>
 
         {selectedAppId && <Card className="w-full">
-          <CardHeader className="pb-3 border-b border-slate-100"><CardTitle className="text-base">Verification record · {applications.find(a=>a.id===selectedAppId)?.referenceNumber || selectedAppId}</CardTitle><CardDescription className="text-xs">Task decisions, assigned officers, and complete remarks.</CardDescription></CardHeader>
+          <CardHeader className="pb-3 border-b border-slate-100"><CardTitle className="text-base">Verification record · {applications.find(a=>a.id===selectedAppId)?.referenceNumber || selectedAppId}</CardTitle><CardDescription className="text-xs">Task decisions, assigned officers, and complete remarks.</CardDescription>
+            {!isDemoDataMode && <div className="grid gap-3 pt-2 md:grid-cols-3">
+              <JurisdictionSelector state={jurisdiction.state} district={jurisdiction.district} change={(state,district)=>{
+                setJurisdiction({state,district})
+                setOfficerByTask({})
+              }} />
+              <Input label="Find available officer" value={officerSearch} onChange={e=>setOfficerSearch(e.target.value)} />
+              {loadingOfficers && <p role="status">Loading available officers…</p>}
+              {officerError && <p role="alert">{officerError.message}</p>}
+              {jurisdiction.state && !loadingOfficers && !officerError && profiles.length===0 && <p>No eligible officers match this search.</p>}
+            </div>}
+            {!isDemoDataMode && <CaseLocalityForm key={selectedAppId} application={selectedAppId} />}
+          </CardHeader>
           <CardContent className="pt-4">
             {workflowLoading ? (
               <LoadingSpinner text="Retrieving workflow state..." />

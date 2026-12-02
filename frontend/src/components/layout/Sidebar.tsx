@@ -17,6 +17,8 @@ import {
   ListTodo,
   History,
   ClipboardCheck,
+  Bell,
+  CircleHelp,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -33,7 +35,10 @@ export const Sidebar: React.FC = () => {
     { to: '/admin/disbursements', label: 'Disbursement Tracking', icon: CreditCard },
     { to: '/admin/compliance', label: 'Compliance & Audit', icon: ClipboardCheck },
     { to: '/admin/audit', label: 'Operational Audit Trail', icon: ClipboardCheck },
+    { to: '/admin/users', label: 'Users and Officers', icon: SettingsIcon },
+    { to: '/admin/jurisdictions', label: 'Jurisdictions', icon: SettingsIcon },
     { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
+    { to: '/admin/support', label: 'Support Queue', icon: CircleHelp },
     { to: '/admin/settings', label: 'System Settings', icon: SettingsIcon },
   ]
 
@@ -41,6 +46,8 @@ export const Sidebar: React.FC = () => {
     { to: '/beneficiary/dashboard', label: 'Overview', icon: LayoutDashboard },
     { to: '/beneficiary/schemes', label: 'Browse Subsidy Schemes', icon: Search },
     { to: '/beneficiary/applications', label: 'My Applications', icon: FileText },
+    { to: '/beneficiary/notifications', label: 'Notifications', icon: Bell },
+    { to: '/beneficiary/support', label: 'Help & Grievances', icon: CircleHelp },
     { to: '/beneficiary/profile', label: 'Beneficiary Profile', icon: User },
   ]
 
@@ -49,15 +56,24 @@ export const Sidebar: React.FC = () => {
     { to: '/officer/tasks', label: 'Verification Queue', icon: ListTodo },
     { to: '/officer/compliance', label: 'Compliance Review', icon: ClipboardCheck },
     ...(!isDemoDataMode && sessionUser?.role === 'FINANCE_OFFICER' ? [{ to: '/officer/disbursements', label: 'Disbursement Tracking', icon: CreditCard }] : []),
+    ...(!isDemoDataMode && ['DISTRICT_OFFICER', 'SANCTIONING_OFFICER', 'FINANCE_OFFICER'].includes(sessionUser?.role ?? '')
+      ? [{ to: '/officer/reports', label: 'Reports & Analytics', icon: BarChart3 }] : []),
     { to: '/officer/history', label: 'Verification History', icon: History },
   ]
 
-  const links =
-    role === 'ADMIN'
+  const roleLinks =
+    sessionUser?.role === 'AUDITOR' ? adminLinks.filter(link => ['/admin/reports', '/admin/compliance', '/admin/audit'].includes(link.to)) : role === 'ADMIN'
       ? adminLinks
       : role === 'BENEFICIARY'
       ? beneficiaryLinks
       : officerLinks
+  const links = [...roleLinks,
+    ...(role !== 'BENEFICIARY' ? [
+      { to: '/operations', label: 'Operational Monitoring', icon: BarChart3 },
+      { to: '/operations/escalations', label: 'Escalations', icon: ShieldCheck },
+    ] : []),
+    ...(role !== 'BENEFICIARY' && !isDemoDataMode ? [{ to: '/notifications', label: 'Notifications', icon: Bell }] : []),
+  ]
 
   return (
     <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0 min-h-[calc(100vh-6.5rem)] border-r border-slate-800">
@@ -78,6 +94,7 @@ export const Sidebar: React.FC = () => {
             <NavLink
               key={link.to}
               to={link.to}
+              end={link.to === '/operations'}
               className={({ isActive }) =>
                 cn(
                   'flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors',

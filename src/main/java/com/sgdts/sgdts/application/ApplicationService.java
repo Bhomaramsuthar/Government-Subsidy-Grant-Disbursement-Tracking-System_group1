@@ -36,12 +36,16 @@ public class ApplicationService {
     private final SchemeService schemeService;
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.sgdts.sgdts.audit.OperationalAuditService audit;
 
     /** Valid terminal or in-progress statuses that block a new duplicate application. */
     private static final List<ApplicationStatus> ACTIVE_STATUSES = List.of(
             ApplicationStatus.SUBMITTED,
             ApplicationStatus.ELIGIBILITY_REVIEW,
-            ApplicationStatus.UNDER_VERIFICATION
+            ApplicationStatus.UNDER_VERIFICATION,
+            ApplicationStatus.RETURNED_FOR_CORRECTION,
+            ApplicationStatus.APPROVED
     );
 
     public ApplicationResponse createDraft(CreateApplicationRequest request) {
@@ -53,7 +57,7 @@ public class ApplicationService {
         // Scheme must exist (status check happens at submit, not at draft creation)
         Scheme scheme = schemeService.findScheme(request.getSchemeId());
 
-        String refNumber = "APP-" + System.currentTimeMillis();
+        String refNumber = "APP-" + UUID.randomUUID();
 
         GrantApplication app = GrantApplication.builder()
                 .referenceNumber(refNumber)
@@ -100,7 +104,8 @@ public class ApplicationService {
     }
 
     public ApplicationResponse updateDraft(UUID id, UpdateApplicationRequest request) {
-        GrantApplication app = findApplication(id);
+        GrantApplication app = applicationRepository.findForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Application", id));
         if (app.getStatus() != ApplicationStatus.DRAFT) {
             throw new BusinessException("Only DRAFT applications can be updated. Current status: " + app.getStatus());
         }
@@ -117,10 +122,13 @@ public class ApplicationService {
     }
 
     public ApplicationResponse submitApplication(UUID id) {
-        GrantApplication app = findApplication(id);
+        beneficiaryService.lockForSubmission(applicationRepository.beneficiaryIdForApplication(id)
+                .orElseThrow(() -> new NotFoundException("Application", id)));
+        GrantApplication app = applicationRepository.findForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Application", id));
 
         // Idempotency: repeated submission of an already submitted application returns current state
-        if (app.getStatus() == ApplicationStatus.SUBMITTED
+        if (app.getSubmittedAt() != null || app.getStatus() == ApplicationStatus.SUBMITTED
                 || app.getStatus() == ApplicationStatus.ELIGIBILITY_REVIEW
                 || app.getStatus() == ApplicationStatus.UNDER_VERIFICATION) {
             log.info("Application id={} is already submitted (status={}); returning existing record", id, app.getStatus());
@@ -149,6 +157,14 @@ public class ApplicationService {
             throw new BusinessException("Requested amount exceeds the scheme maximum of " + scheme.getMaxGrantAmount());
         }
 
+        var answers = deserializeEligibilityData(app.getEligibilityData());
+        for (var criterion : scheme.getCriteria()) {
+            if (criterion.isMandatory() && (answers.get(criterion.getCriterionId()) == null
+                    || answers.get(criterion.getCriterionId()).isBlank())) {
+                throw new BusinessException("Complete the required eligibility information before submitting");
+            }
+        }
+
         // Snapshot the scheme config version
         app.setSchemeConfigVersion(scheme.getConfigVersion());
         app.setSubmittedAt(LocalDateTime.now());
@@ -158,13 +174,21 @@ public class ApplicationService {
         log.info("Submitted application id={} ref={}", saved.getId(), saved.getReferenceNumber());
 
         // Publish domain event for automated assessment and workflow routing
+        if (audit != null) {
+            var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+            var actor = authentication != null && authentication.getPrincipal() instanceof
+                    com.sgdts.sgdts.security.AccountPrincipal principal ? principal : null;
+            audit.record(actor, "APPLICATION_SUBMITTED", "APPLICATION", saved.getId(), saved.getId(),
+                    null, "SUCCESS", null);
+        }
         eventPublisher.publishEvent(new ApplicationSubmittedEvent(saved.getId()));
 
         return ApplicationResponse.from(findApplication(saved.getId()));
     }
 
     public ApplicationResponse cancelApplication(UUID id) {
-        GrantApplication app = findApplication(id);
+        GrantApplication app = applicationRepository.findForUpdate(id)
+                .orElseThrow(() -> new NotFoundException("Application", id));
         if (app.getStatus() == ApplicationStatus.APPROVED
                 || app.getStatus() == ApplicationStatus.REJECTED
                 || app.getStatus() == ApplicationStatus.CANCELLED) {

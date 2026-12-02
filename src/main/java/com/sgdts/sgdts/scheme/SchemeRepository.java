@@ -13,5 +13,12 @@ public interface SchemeRepository extends JpaRepository<Scheme, UUID> {
     @org.springframework.data.jpa.repository.Query("update Scheme s set s.configVersion=s.configVersion+1, s.updatedAt=CURRENT_TIMESTAMP where s.id=:id")
     int bumpComplianceConfigurationVersion(@org.springframework.data.repository.query.Param("id") UUID id);
 
+    @org.springframework.data.jpa.repository.Query("""
+            select s from Scheme s where s.status = :status
+                and (locate(lower(:term), lower(s.name)) > 0
+                     or locate(lower(:term), lower(coalesce(s.description, ''))) > 0)
+            """)
+    Page<Scheme> searchByStatus(SchemeStatus status, String term, Pageable pageable);
+
     Page<Scheme> findByStatus(SchemeStatus status, Pageable pageable);
 }

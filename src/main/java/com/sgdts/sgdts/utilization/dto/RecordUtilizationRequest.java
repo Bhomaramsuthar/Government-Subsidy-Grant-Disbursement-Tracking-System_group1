@@ -26,6 +26,7 @@ public class RecordUtilizationRequest {
 
     @NotNull(message = "Amount utilized is required")
     @PositiveOrZero(message = "Amount utilized must not be negative")
+    @jakarta.validation.constraints.Digits(integer = 17, fraction = 2)
     private BigDecimal amountUtilized;
 
     @NotNull(message = "Utilization date is required")
@@ -36,4 +37,5 @@ public class RecordUtilizationRequest {
     private String description;
 
     private String recordedBy;
+    private UUID evidenceDocumentId;
 }

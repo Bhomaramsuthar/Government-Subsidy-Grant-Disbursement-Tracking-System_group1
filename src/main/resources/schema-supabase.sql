@@ -252,6 +252,7 @@ CREATE TABLE IF NOT EXISTS beneficiary_notifications (
     provider_reference VARCHAR(255),
     failure_reason TEXT
 );
+ALTER TABLE beneficiary_notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP;
 CREATE INDEX IF NOT EXISTS idx_beneficiary_notifications_application ON beneficiary_notifications(application_id, created_at DESC);
 
 -- Functional role is captured at task assignment for clear audit and routing context.
@@ -671,3 +672,330 @@ BEGIN
         END LOOP;
     END LOOP;
 END $$;
+
+ALTER TABLE IF EXISTS fund_utilizations
+    ADD COLUMN IF NOT EXISTS evidence_document_id UUID REFERENCES application_documents(id),
+    ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS review_reason VARCHAR(1000);
+
+ALTER TABLE scheme_compliance_requirements ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE non_compliance_flags
+    ADD COLUMN IF NOT EXISTS beneficiary_id UUID REFERENCES beneficiaries(id),
+    ADD COLUMN IF NOT EXISTS due_date DATE,
+    ADD COLUMN IF NOT EXISTS days_overdue BIGINT,
+    ADD COLUMN IF NOT EXISTS resolution_details TEXT,
+    ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
+
+UPDATE non_compliance_flags f
+SET due_date = r.due_date,
+    beneficiary_id = r.beneficiary_id,
+    days_overdue = GREATEST(1, COALESCE(f.resolved_at::date, CURRENT_DATE) - r.due_date)
+FROM compliance_requirements r
+WHERE f.requirement_id = r.id AND f.due_date IS NULL;
+
+CREATE TABLE IF NOT EXISTS compliance_reminder_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE
+);
+ALTER TABLE compliance_reminder_settings ENABLE ROW LEVEL SECURITY;
+DO $$ BEGIN
+    IF to_regclass('public.fund_utilizations') IS NOT NULL THEN
+        CREATE INDEX IF NOT EXISTS idx_utilization_review_queue ON fund_utilizations (application_id, verification_status, created_at DESC);
+    END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_compliance_review_queue ON compliance_requirements (application_id, status, due_date);
+
+CREATE TABLE IF NOT EXISTS analytics_jurisdictions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    state_code varchar(3) NOT NULL,
+    district_code varchar(8) NOT NULL,
+    state_name varchar(100) NOT NULL,
+    district_name varchar(100) NOT NULL,
+    CONSTRAINT uk_analytics_jurisdiction_labels UNIQUE (state_name, district_name)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_analytics_jurisdiction_codes
+    ON analytics_jurisdictions ((upper(trim(state_code))), (upper(trim(district_code))));
+CREATE UNIQUE INDEX IF NOT EXISTS uk_analytics_jurisdiction_normalized_labels
+    ON analytics_jurisdictions ((lower(trim(state_name))), (lower(trim(district_name))));
+
+CREATE INDEX IF NOT EXISTS idx_analytics_application_cohort
+    ON grant_application ((coalesce(submitted_at, created_at)));
+CREATE INDEX IF NOT EXISTS idx_analytics_application_scheme_cohort
+    ON grant_application (scheme_id, (coalesce(submitted_at, created_at)));
+CREATE INDEX IF NOT EXISTS idx_analytics_application_beneficiary
+    ON grant_application (beneficiary_id);
+CREATE INDEX IF NOT EXISTS idx_analytics_beneficiary_jurisdiction
+    ON beneficiaries ((coalesce(nullif(lower(trim(state)), ''), 'Unspecified')),
+                      (coalesce(nullif(lower(trim(district)), ''), 'Unspecified')));
+CREATE INDEX IF NOT EXISTS idx_analytics_task_assignment
+    ON verification_tasks ((lower(assigned_officer_id)), stage, application_id);
+CREATE INDEX IF NOT EXISTS idx_analytics_task_application
+    ON verification_tasks (application_id, stage);
+CREATE INDEX IF NOT EXISTS idx_analytics_plan_application
+    ON disbursement_plans (application_id);
+CREATE INDEX IF NOT EXISTS idx_analytics_supplementary_plan
+    ON supplementary_sanctions (plan_id);
+
+-- Phase 9 beneficiary onboarding, workflow responses and support
+CREATE TABLE IF NOT EXISTS beneficiary_clarifications (
+    id UUID PRIMARY KEY,
+    application_id UUID NOT NULL REFERENCES grant_application(id),
+    requesting_task_id UUID NOT NULL UNIQUE REFERENCES verification_tasks(id),
+    followup_task_id UUID NOT NULL REFERENCES verification_tasks(id),
+    action VARCHAR(60) NOT NULL,
+    instructions VARCHAR(2000) NOT NULL,
+    requested_at TIMESTAMP NOT NULL,
+    due_at TIMESTAMP,
+    response VARCHAR(4000),
+    evidence_document_id UUID REFERENCES application_documents(id),
+    responded_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_beneficiary_clarifications_application
+    ON beneficiary_clarifications(application_id, requested_at DESC);
+ALTER TABLE beneficiary_clarifications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON beneficiary_clarifications FROM PUBLIC;
+DO $$
+DECLARE api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON beneficiary_clarifications FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Install the existing Spring Security account/session schema for database-managed deployments.
+CREATE TABLE IF NOT EXISTS user_accounts (
+    id UUID PRIMARY KEY,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    password_hash VARCHAR(100) NOT NULL,
+    role VARCHAR(40) NOT NULL,
+    officer_id VARCHAR(100),
+    beneficiary_id UUID REFERENCES beneficiaries(id),
+    active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES user_accounts(id),
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    expires_at TIMESTAMP NOT NULL,
+    revoked_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);
+ALTER TABLE user_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE user_sessions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON user_accounts, user_sessions FROM PUBLIC;
+DO $$
+DECLARE api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON user_accounts, user_sessions FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_reset_hash VARCHAR(64);
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_reset_requested_at TIMESTAMP;
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMP;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_account_password_reset_hash ON user_accounts(password_reset_hash);
+
+CREATE TABLE IF NOT EXISTS beneficiary_support_tickets (
+    id UUID PRIMARY KEY,
+    version BIGINT NOT NULL DEFAULT 0,
+    beneficiary_id UUID NOT NULL REFERENCES beneficiaries(id),
+    application_id UUID REFERENCES grant_application(id),
+    evidence_document_id UUID REFERENCES application_documents(id),
+    subject VARCHAR(160) NOT NULL,
+    description VARCHAR(4000) NOT NULL,
+    reply VARCHAR(4000),
+    opened_at TIMESTAMP NOT NULL,
+    resolved_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_support_beneficiary ON beneficiary_support_tickets(beneficiary_id, opened_at DESC);
+CREATE INDEX IF NOT EXISTS idx_support_open ON beneficiary_support_tickets(opened_at DESC) WHERE resolved_at IS NULL;
+ALTER TABLE beneficiary_support_tickets ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON beneficiary_support_tickets FROM PUBLIC;
+DO $$
+DECLARE api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON beneficiary_support_tickets FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Phase 10 administration
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS pending_activation BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS availability VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE';
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS mobile VARCHAR(32);
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS designation VARCHAR(120);
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS department VARCHAR(120);
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS supervisor_id UUID REFERENCES user_accounts(id);
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS effective_from DATE;
+ALTER TABLE analytics_jurisdictions ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_user_account_staff_normalized
+    ON user_accounts (lower(trim(officer_id))) WHERE officer_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_officer_profile_staff_normalized ON officer_profiles (lower(trim(officer_id)));
+CREATE INDEX IF NOT EXISTS idx_accounts_role_status ON user_accounts (role, active, pending_activation);
+CREATE INDEX IF NOT EXISTS idx_officer_supervisor ON officer_profiles (supervisor_id);
+CREATE INDEX IF NOT EXISTS idx_officer_availability ON officer_profiles (availability, effective_from);
+CREATE INDEX IF NOT EXISTS idx_verification_officer_workload ON verification_tasks (lower(assigned_officer_id), status, due_at);
+
+ALTER TABLE officer_profiles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON officer_profiles FROM PUBLIC;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON analytics_jurisdictions FROM PUBLIC;
+DO $$
+DECLARE api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON officer_profiles FROM %I', api_role);
+            EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON analytics_jurisdictions FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS invitation_required BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE officer_profiles ADD COLUMN IF NOT EXISTS effective_until DATE;
+CREATE TABLE IF NOT EXISTS jurisdiction_nodes (
+    id UUID PRIMARY KEY,
+    district_id UUID NOT NULL REFERENCES analytics_jurisdictions(id),
+    parent_id UUID,
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('SUB_DISTRICT','BLOCK','LOCAL_BODY','CITY','VILLAGE','WARD')),
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    UNIQUE (id,district_id),
+    FOREIGN KEY (parent_id,district_id) REFERENCES jurisdiction_nodes(id,district_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_locality_code
+    ON jurisdiction_nodes (district_id,parent_id,lower(code)) NULLS NOT DISTINCT;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_locality_name
+    ON jurisdiction_nodes (district_id,parent_id,lower(name)) NULLS NOT DISTINCT;
+CREATE TABLE IF NOT EXISTS officer_jurisdictions (
+    id UUID PRIMARY KEY,
+    account_id UUID NOT NULL REFERENCES user_accounts(id),
+    district_id UUID NOT NULL REFERENCES analytics_jurisdictions(id),
+    locality_id UUID,
+    role VARCHAR(40) NOT NULL,
+    assigned_by UUID NOT NULL REFERENCES user_accounts(id),
+    reason VARCHAR(500) NOT NULL,
+    effective_from DATE NOT NULL,
+    effective_until DATE,
+    created_at TIMESTAMP NOT NULL,
+    primary_assignment BOOLEAN NOT NULL DEFAULT FALSE,
+    superseded_at TIMESTAMP,
+    CHECK(effective_until IS NULL OR effective_until>=effective_from),
+    FOREIGN KEY (locality_id,district_id) REFERENCES jurisdiction_nodes(id,district_id)
+);
+ALTER TABLE grant_application ADD COLUMN IF NOT EXISTS jurisdiction_locality_id UUID REFERENCES jurisdiction_nodes(id);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_officer_current_primary ON officer_jurisdictions(account_id) WHERE primary_assignment AND superseded_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_officer_jurisdiction_period ON officer_jurisdictions(account_id,district_id,role,effective_from,effective_until);
+CREATE INDEX IF NOT EXISTS idx_officer_jurisdiction_directory ON officer_jurisdictions(district_id,locality_id,effective_until);
+ALTER TABLE jurisdiction_nodes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE officer_jurisdictions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON jurisdiction_nodes, officer_jurisdictions FROM PUBLIC;
+DO $$
+DECLARE api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=api_role) THEN
+            EXECUTE format('REVOKE ALL ON jurisdiction_nodes, officer_jurisdictions FROM %I',api_role);
+        END IF;
+    END LOOP;
+END $$;
+
+-- Phase 11 operational inbox and escalation metadata
+ALTER TABLE beneficiary_notifications ALTER COLUMN application_id DROP NOT NULL;
+ALTER TABLE beneficiary_notifications ALTER COLUMN beneficiary_id DROP NOT NULL;
+ALTER TABLE beneficiary_notifications ALTER COLUMN recipient_phone DROP NOT NULL;
+ALTER TABLE beneficiary_notifications ADD COLUMN IF NOT EXISTS recipient_account_id UUID;
+ALTER TABLE beneficiary_notifications ADD COLUMN IF NOT EXISTS resource_type VARCHAR(255);
+ALTER TABLE beneficiary_notifications ADD COLUMN IF NOT EXISTS resource_id UUID;
+ALTER TABLE beneficiary_notifications ADD COLUMN IF NOT EXISTS event_key VARCHAR(160);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notice_event_key ON beneficiary_notifications(event_key);
+CREATE INDEX IF NOT EXISTS idx_beneficiary_inbox ON beneficiary_notifications(beneficiary_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_beneficiary_unread ON beneficiary_notifications(beneficiary_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_account_inbox ON beneficiary_notifications(recipient_account_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_account_unread ON beneficiary_notifications(recipient_account_id, read_at);
+ALTER TABLE officer_notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP;
+CREATE INDEX IF NOT EXISTS idx_officer_inbox_owner ON officer_notifications(lower(officer_id), created_at);
+CREATE INDEX IF NOT EXISTS idx_officer_inbox_unread ON officer_notifications(lower(officer_id), read);
+
+ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMP;
+ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalation_acknowledged_at TIMESTAMP;
+ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalation_original_assignee VARCHAR(255);
+ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalated_to VARCHAR(255);
+CREATE INDEX IF NOT EXISTS idx_tasks_escalation_due ON verification_tasks(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_escalation_followup ON verification_tasks(status, escalation_level, escalated_at);
+
+CREATE INDEX IF NOT EXISTS idx_audit_occurred ON operational_audit_events(occurred_at);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON operational_audit_events(actor_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON operational_audit_events(action, occurred_at);
+
+ALTER TABLE officer_notifications ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON officer_notifications FROM PUBLIC;
+DO $private_officer_notices$
+DECLARE
+    api_role text;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=api_role) THEN
+            EXECUTE format('REVOKE ALL ON officer_notifications FROM %I',api_role);
+        END IF;
+    END LOOP;
+END $private_officer_notices$;
+CREATE INDEX IF NOT EXISTS idx_officer_notice_task_event ON officer_notifications(task_id, event_type, lower(officer_id));
+
+-- Phase 12 beneficiary application queue
+CREATE INDEX IF NOT EXISTS idx_application_beneficiary_created
+    ON grant_application(beneficiary_id, created_at DESC);
+
+-- Phase 12 utilization schema for a clean install
+CREATE TABLE IF NOT EXISTS fund_utilizations (
+    id UUID PRIMARY KEY,
+    version BIGINT NOT NULL DEFAULT 0,
+    application_id UUID NOT NULL REFERENCES grant_application(id),
+    disbursement_stage_id UUID REFERENCES disbursement_stages(id),
+    amount_disbursed NUMERIC(19, 2) NOT NULL,
+    amount_utilized NUMERIC(19, 2) NOT NULL,
+    utilization_date DATE NOT NULL,
+    category VARCHAR(255),
+    description TEXT,
+    verification_status VARCHAR(255) NOT NULL,
+    recorded_by VARCHAR(255),
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT ck_utilization_amount CHECK (amount_utilized >= 0 AND amount_utilized <= amount_disbursed)
+);
+
+ALTER TABLE fund_utilizations
+    ADD COLUMN IF NOT EXISTS evidence_document_id UUID REFERENCES application_documents(id),
+    ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS review_reason VARCHAR(1000);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_initial_stage_allocation
+    ON fund_utilizations(disbursement_stage_id) WHERE category = 'STAGE_DISBURSEMENT';
+CREATE INDEX IF NOT EXISTS idx_utilization_review_queue
+    ON fund_utilizations(application_id, verification_status, created_at DESC);
+
+ALTER TABLE fund_utilizations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON fund_utilizations FROM PUBLIC;
+DO $private_utilizations$
+DECLARE browser_role TEXT;
+BEGIN
+    FOREACH browser_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = browser_role) THEN
+            EXECUTE format('REVOKE ALL ON fund_utilizations FROM %I', browser_role);
+        END IF;
+    END LOOP;
+END $private_utilizations$;

@@ -2,7 +2,11 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/context/AuthContext'
+import { apiClient, getErrorMessage } from '@/api/client'
+import type { ApiResponse } from '@/types/api'
+import { notificationsApi } from '@/api/notifications'
 import { schemesApi } from '@/api/schemes'
+import { beneficiariesApi } from '@/api/beneficiaries'
 import { applicationsApi } from '@/api/applications'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -21,16 +25,37 @@ import {
 } from 'lucide-react'
 
 export const BeneficiaryDashboard: React.FC = () => {
-  const { beneficiaryId, currentBeneficiary } = useAuth()
+  const { beneficiaryId, currentBeneficiary, isDemoDataMode } = useAuth()
+  const profile = useQuery({
+    queryKey: ['beneficiary', beneficiaryId],
+    enabled: !isDemoDataMode && Boolean(beneficiaryId),
+    queryFn: () => beneficiariesApi.getById(beneficiaryId),
+  })
+  const displayBeneficiary = isDemoDataMode ? currentBeneficiary : profile.data
+  const profileComplete = displayBeneficiary && [displayBeneficiary.fullName, displayBeneficiary.email, displayBeneficiary.phone,
+    displayBeneficiary.address, displayBeneficiary.state, displayBeneficiary.district, displayBeneficiary.dateOfBirth].every(value => value?.trim())
+  const metrics = useQuery({
+    queryKey: ['beneficiary-metrics', beneficiaryId],
+    enabled: !isDemoDataMode && Boolean(beneficiaryId),
+    queryFn: async () => (await apiClient.get<ApiResponse<{
+      submitted: number; underReview: number; requiresAction: number; approved: number; rejected: number
+      sanctioned: number; disbursed: number; reportedUtilization: number; pendingCompliance: number
+    }>>('/api/v1/beneficiaries/me/dashboard')).data.data,
+  })
+  const notices = useQuery({
+    queryKey: ['beneficiary-inbox', beneficiaryId],
+    enabled: !isDemoDataMode && Boolean(beneficiaryId),
+    queryFn: () => notificationsApi.list(),
+  })
 
   // Fetch active schemes
-  const { data: schemesData, isLoading: schemesLoading } = useQuery({
+  const { data: schemesData, isLoading: schemesLoading, error: schemesError } = useQuery({
     queryKey: ['beneficiary', 'active-schemes'],
     queryFn: () => schemesApi.listSchemes('ACTIVE', 0, 10),
   })
 
   // Fetch citizen's applications if beneficiaryId is set
-  const { data: applicationsData, isLoading: applicationsLoading } = useQuery({
+  const { data: applicationsData, isLoading: applicationsLoading, error: applicationsError } = useQuery({
     queryKey: ['beneficiary', 'my-applications', beneficiaryId],
     queryFn: () => applicationsApi.listApplications({ beneficiaryId, page: 0, size: 10 }),
     enabled: Boolean(beneficiaryId),
@@ -40,7 +65,7 @@ export const BeneficiaryDashboard: React.FC = () => {
   const applications = applicationsData?.content || []
 
   const approvedApps = applications.filter((a) => a.status === 'APPROVED')
-  const totalApprovedAmount = approvedApps.reduce(
+  const demoApprovedAmount = approvedApps.reduce(
     (sum, a) => sum + (Number(a.requestedAmount) || 0),
     0
   )
@@ -66,7 +91,7 @@ export const BeneficiaryDashboard: React.FC = () => {
             Citizen Entitlement Portal
           </span>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-3">
-            {currentBeneficiary ? `Welcome, ${currentBeneficiary.fullName}` : 'Welcome to SGDTS Citizen Portal'}
+            {displayBeneficiary ? `Welcome, ${displayBeneficiary.fullName}` : 'Welcome to SGDTS Citizen Portal'}
           </h1>
           <p className="text-slate-300 text-sm mt-2 leading-relaxed">
             Apply for central and state subsidy schemes, track multi-level verification milestones, and verify direct grant disbursement statuses.
@@ -85,7 +110,7 @@ export const BeneficiaryDashboard: React.FC = () => {
                 className="bg-slate-800/80 text-white border-slate-700 hover:bg-slate-700"
                 leftIcon={<FileText className="h-4 w-4" />}
               >
-                My Applications ({applications.length})
+                My Applications ({applicationsData?.totalElements ?? 0})
               </Button>
             </Link>
           </div>
@@ -137,7 +162,7 @@ export const BeneficiaryDashboard: React.FC = () => {
                 In Verification Queue
               </p>
               <div className="text-2xl font-bold text-amber-600 mt-1">
-                {pendingApps.length}
+                {isDemoDataMode ? pendingApps.length : metrics.data?.underReview ?? '—'}
               </div>
               <p className="text-xs text-slate-500 mt-1">Under official assessment</p>
             </div>
@@ -154,10 +179,10 @@ export const BeneficiaryDashboard: React.FC = () => {
                 Approved Grant Entitlement
               </p>
               <div className="text-2xl font-bold text-emerald-600 mt-1">
-                {formatCurrency(totalApprovedAmount)}
+                {isDemoDataMode ? formatCurrency(demoApprovedAmount) : metrics.data ? formatCurrency(metrics.data.sanctioned) : '—'}
               </div>
               <p className="text-xs text-emerald-700 font-medium mt-1">
-                {approvedApps.length} Sanctioned claims
+                {isDemoDataMode ? approvedApps.length : metrics.data?.approved ?? '—'} approved applications
               </p>
             </div>
             <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -166,6 +191,33 @@ export const BeneficiaryDashboard: React.FC = () => {
           </CardContent>
         </Card>
       </div>
+
+      {(schemesError || applicationsError || metrics.error || notices.error || profile.error) && <p role="alert" className="rounded border border-rose-200 bg-rose-50 p-3 text-rose-800">
+        {getErrorMessage(schemesError || applicationsError || metrics.error || notices.error || profile.error)}
+      </p>}
+      {profile.data && <p className="rounded-lg border bg-white p-4 text-sm"><strong>{profileComplete ? 'Profile complete' : 'Profile incomplete'}</strong> · Status {profile.data.profileStatus.toLowerCase()} · <Link to="/beneficiary/profile" className="text-blue-700 underline">Review profile details</Link></p>}
+      {!isDemoDataMode && metrics.isLoading && <LoadingSpinner text="Loading your application totals…" />}
+      {metrics.data && <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {([
+          ['Submitted applications', metrics.data.submitted],
+          ['Applications requiring action', metrics.data.requiresAction],
+          ['Rejected applications', metrics.data.rejected],
+          ['Successful internal payments', formatCurrency(metrics.data.disbursed)],
+          ['Reported utilization', formatCurrency(metrics.data.reportedUtilization)],
+          ['Pending compliance submissions', metrics.data.pendingCompliance],
+        ] as const).map(([name, value]) => <div key={name} className="rounded-lg border bg-white p-4">
+          <dt className="text-sm text-slate-600">{name}</dt><dd className="text-xl font-bold">{value}</dd>
+        </div>)}
+      </dl>}
+      {!isDemoDataMode && <Card>
+        <CardHeader><CardTitle>Recent notifications</CardTitle></CardHeader>
+        <CardContent className="space-y-2">
+          {notices.isLoading && <LoadingSpinner />}
+          {notices.data?.length === 0 && <p className="text-sm text-slate-600">No notifications yet.</p>}
+          {notices.data?.slice(0, 3).map(n => <p key={n.id} className="text-sm"><Link className="text-blue-700 underline" to={'/beneficiary/applications/' + n.applicationId}>{n.messageBody}</Link></p>)}
+          <Link className="inline-block text-sm text-blue-700 underline" to="/beneficiary/notifications">View notification history</Link>
+        </CardContent>
+      </Card>}
 
       {/* Featured Schemes */}
       <div>

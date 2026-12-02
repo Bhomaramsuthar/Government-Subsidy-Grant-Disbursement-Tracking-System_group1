@@ -42,6 +42,8 @@ export const SchemeFormModal: React.FC<SchemeFormModalProps> = ({
     register,
     handleSubmit,
     reset,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useForm<SchemeFormData>({
     resolver: zodResolver(schemeSchema),
@@ -72,9 +74,17 @@ export const SchemeFormModal: React.FC<SchemeFormModalProps> = ({
     }
   }, [initialData, reset])
 
+  React.useEffect(() => {
+    if (!isOpen) clearErrors('root.server')
+  }, [clearErrors, isOpen])
+
   const onFormSubmit = async (data: SchemeFormData) => {
-    await onSubmit(data)
-    onClose()
+    try {
+      await onSubmit(data)
+      onClose()
+    } catch (error) {
+      setError('root.server', { message: error instanceof Error ? error.message : 'Unable to save the scheme.' })
+    }
   }
 
   return (
@@ -122,6 +132,7 @@ export const SchemeFormModal: React.FC<SchemeFormModalProps> = ({
           />
         </div>
 
+        {errors.root?.server?.message && <p role="alert" className="text-sm text-rose-700">{errors.root.server.message}</p>}
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
           <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={isLoading}>
             Cancel

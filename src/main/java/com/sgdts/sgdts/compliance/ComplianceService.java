@@ -57,8 +57,16 @@ public class ComplianceService {
 
     public ComplianceRequirementResponse createRequirement(CreateComplianceRequirementRequest request,AccountPrincipal actor) {
         if(actor==null||actor.role()!=SgdtsRole.ADMINISTRATOR)throw new AccessDeniedException("Only an administrator may create compliance requirements");
-        // Validate application exists
-        applicationService.findApplication(request.getApplicationId());
+        GrantApplication app = applicationService.findApplication(request.getApplicationId());
+        if (request.getStageId() != null) {
+            var stage = stages.findById(request.getStageId())
+                    .orElseThrow(() -> new NotFoundException("DisbursementStage", request.getStageId()));
+            var plan = plans.lockById(stage.getPlanId())
+                    .orElseThrow(() -> new NotFoundException("DisbursementPlan", stage.getPlanId()));
+            if (!plan.getApplicationId().equals(app.getId())) {
+                throw new BusinessException("The stage belongs to another application");
+            }
+        }
 
         ComplianceRequirement requirement = ComplianceRequirement.builder()
                 .applicationId(request.getApplicationId())
@@ -71,7 +79,6 @@ public class ComplianceService {
                 .remarks(request.getRemarks())
                 .build();
 
-        GrantApplication app=applicationService.findApplication(request.getApplicationId());
         requirement.setSchemeId(app.getSchemeId());requirement.setBeneficiaryId(app.getBeneficiaryId());requirement.setSchemeConfigVersion(app.getSchemeConfigVersion());requirement.setTitle(request.getTitle()==null||request.getTitle().isBlank()?request.getDescription():request.getTitle().trim());requirement.setSubmissionInstructions(request.getSubmissionInstructions());requirement.setRequiredDocumentTypes(request.getRequiredDocumentTypes());requirement.setStageName(request.getStageName());
         ComplianceRequirement saved = requirementRepository.save(requirement);
         audit.record(actor,"COMPLIANCE_REQUIREMENT_CREATED","COMPLIANCE_REQUIREMENT",saved.getId(),saved.getApplicationId(),request.getRemarks(),"SUCCESS","mandatory="+saved.isMandatory()+"; status=PENDING");
@@ -87,7 +94,7 @@ public class ComplianceService {
         schemes.bumpComplianceConfigurationVersion(schemeId);int version=schemes.findById(schemeId).orElseThrow().getConfigVersion();
         List<SchemeComplianceRequirement> result=request.requirements().stream().map(r->{
             if(r.dueDaysAfterSubmission()<0||r.dueDaysAfterSubmission()>3650)throw new BusinessException("Due date rule must be between 0 and 3650 days");
-            return templates.save(SchemeComplianceRequirement.builder().schemeId(schemeId).schemeConfigVersion(version).itemKey(r.itemKey().trim().toUpperCase(java.util.Locale.ROOT)).requirementType(r.requirementType()).title(r.title().trim()).description(r.description()).submissionInstructions(r.submissionInstructions()).mandatory(r.mandatory()).dueDaysAfterSubmission(r.dueDaysAfterSubmission()).requiredDocumentTypes(r.requiredDocumentTypes()).stageName(r.stageName()==null||r.stageName().isBlank()?null:r.stageName().trim()).configuredBy(actor.email()).build());
+            return templates.save(SchemeComplianceRequirement.builder().schemeId(schemeId).schemeConfigVersion(version).itemKey(r.itemKey().trim().toUpperCase(java.util.Locale.ROOT)).requirementType(r.requirementType()).title(r.title().trim()).description(r.description()).submissionInstructions(r.submissionInstructions()).mandatory(r.mandatory()).active(!Boolean.FALSE.equals(r.active())).dueDaysAfterSubmission(r.dueDaysAfterSubmission()).requiredDocumentTypes(r.requiredDocumentTypes()).stageName(r.stageName()==null||r.stageName().isBlank()?null:r.stageName().trim()).configuredBy(actor.email()).build());
         }).toList();
         audit.record(actor,"SCHEME_COMPLIANCE_CONFIGURED","SCHEME",schemeId,null,"New versioned compliance rules created","SUCCESS","schemeConfigVersion="+version+"; count="+result.size());return result;
     }
@@ -97,7 +104,7 @@ public class ComplianceService {
     public int instantiateForApplication(UUID applicationId){
         GrantApplication app=applicationService.findApplication(applicationId);List<SchemeComplianceRequirement> configured=templates.findBySchemeIdAndSchemeConfigVersionOrderByTitle(app.getSchemeId(),app.getSchemeConfigVersion());
         int created=0;LocalDate submitted=app.getSubmittedAt()==null?LocalDate.now(clock):app.getSubmittedAt().toLocalDate();
-        for(SchemeComplianceRequirement template:configured){if(requirementRepository.existsByApplicationIdAndTemplateId(applicationId,template.getId()))continue;
+        for(SchemeComplianceRequirement template:configured){if(!template.isActive() || requirementRepository.existsByApplicationIdAndTemplateId(applicationId,template.getId()))continue;
             ComplianceRequirement req=requirementRepository.save(ComplianceRequirement.builder().applicationId(applicationId).beneficiaryId(app.getBeneficiaryId()).schemeId(app.getSchemeId()).schemeConfigVersion(app.getSchemeConfigVersion()).templateId(template.getId()).title(template.getTitle()).description(template.getDescription()==null?template.getTitle():template.getDescription()).submissionInstructions(template.getSubmissionInstructions()).requiredDocumentTypes(template.getRequiredDocumentTypes()).stageName(template.getStageName()).requirementType(template.getRequirementType()).dueDate(submitted.plusDays(template.getDueDaysAfterSubmission())).mandatory(template.isMandatory()).status(ComplianceStatus.PENDING).build());
             audit.record(null,"COMPLIANCE_REQUIREMENT_INSTANTIATED","COMPLIANCE_REQUIREMENT",req.getId(),applicationId,null,"SUCCESS","schemeConfigVersion="+app.getSchemeConfigVersion()+"; template="+template.getId());created++;
         }return created;
@@ -132,7 +139,7 @@ public class ComplianceService {
         ComplianceRequirement req = findRequirement(id);
         if(actor==null||actor.role()!=SgdtsRole.BENEFICIARY||actor.beneficiaryId()==null||!actor.beneficiaryId().equals(req.getBeneficiaryId()))throw new AccessDeniedException("Only the owning beneficiary may submit this compliance evidence");
 
-        if (req.getStatus() == ComplianceStatus.VERIFIED || req.getStatus() == ComplianceStatus.WAIVED) {
+        if (!List.of(ComplianceStatus.PENDING, ComplianceStatus.REJECTED, ComplianceStatus.OVERDUE).contains(req.getStatus())) {
             throw new BusinessException("Cannot submit compliance in status: " + req.getStatus());
         }
 
@@ -152,10 +159,30 @@ public class ComplianceService {
         return ComplianceRequirementResponse.from(saved);
     }
 
+    public ComplianceRequirementResponse startReview(UUID id, AccountPrincipal actor) {
+        var requirement = findRequirement(id);
+        requireAssignedReviewer(requirement, actor);
+        if (requirement.getStatus() != ComplianceStatus.SUBMITTED) {
+            throw new ConflictException("Only a submitted requirement can enter review");
+        }
+        requirement.setStatus(ComplianceStatus.UNDER_REVIEW);
+        audit.record(actor, "COMPLIANCE_REVIEW_STARTED", "COMPLIANCE_REQUIREMENT", id,
+                requirement.getApplicationId(), null, "SUCCESS", null);
+        return ComplianceRequirementResponse.from(requirement);
+    }
+
+    private void requireAssignedReviewer(ComplianceRequirement requirement, AccountPrincipal actor) {
+        if (actor == null || actor.officerId() == null
+                || actor.role() == SgdtsRole.BENEFICIARY || actor.role() == SgdtsRole.ADMINISTRATOR
+                || actor.role() == SgdtsRole.AUDITOR) {
+            throw new AccessDeniedException("An assigned operational officer must review compliance");
+        }
+        applicationAccess.requireRead(requirement.getApplicationId(), actor);
+    }
+
     public ComplianceRequirementResponse verifyCompliance(UUID id, VerifyComplianceRequest request,AccountPrincipal actor) {
         ComplianceRequirement req = findRequirement(id);
-        if(actor==null||actor.role()==SgdtsRole.BENEFICIARY||actor.role()==SgdtsRole.ADMINISTRATOR||actor.role()==SgdtsRole.AUDITOR)throw new AccessDeniedException("An assigned operational officer must review compliance");
-        applicationAccess.requireRead(req.getApplicationId(), actor);
+        requireAssignedReviewer(req, actor);
         if (req.getEvidenceDocumentId() != null) {
             var evidence = documents.findByIdAndApplicationId(req.getEvidenceDocumentId(), req.getApplicationId())
                     .orElseThrow(() -> new BusinessException("The submitted evidence is no longer available"));
@@ -167,7 +194,7 @@ public class ComplianceService {
         } else if (request.isApproved() && req.getRequiredDocumentTypes() != null && !req.getRequiredDocumentTypes().isBlank()) {
             throw new ConflictException("This requirement needs verified document evidence");
         }
-        if(req.getStatus()!=ComplianceStatus.SUBMITTED&&req.getStatus()!=ComplianceStatus.UNDER_REVIEW&&req.getStatus()!=ComplianceStatus.REJECTED&&req.getStatus()!=ComplianceStatus.OVERDUE)throw new ConflictException("Only submitted or returned compliance can be reviewed");
+        if(req.getStatus()!=ComplianceStatus.SUBMITTED&&req.getStatus()!=ComplianceStatus.UNDER_REVIEW&&(req.getStatus()!=ComplianceStatus.OVERDUE||req.getSubmittedAt()==null))throw new ConflictException("Only submitted or returned compliance can be reviewed");
         if(request.getRemarks()==null||request.getRemarks().isBlank())throw new BusinessException("A reason is required for the compliance decision");
 
         if (request.isApproved()) {
@@ -201,36 +228,68 @@ public class ComplianceService {
     }
 
     @Transactional(readOnly = true)
-    public List<ComplianceRequirementResponse> listOverdue() {
-        return requirementRepository.findByStatus(ComplianceStatus.OVERDUE).stream()
-                .map(ComplianceRequirementResponse::from)
-                .toList();
+    public List<ComplianceRequirementResponse> listOverdue(AccountPrincipal actor) {
+        var today = LocalDate.now(clock);
+        if (actor == null) throw new AccessDeniedException("Authentication is required");
+        if (actor.role() == SgdtsRole.ADMINISTRATOR) {
+            return requirementRepository.findByDueDateLessThanAndStatusNotIn(today, SATISFIED_OR_TERMINAL_STATUSES)
+                    .stream().map(ComplianceRequirementResponse::from).toList();
+        }
+        var ids = applicationAccess.assignedApplicationIds(actor);
+        if (ids.isEmpty()) return List.of();
+        return requirementRepository.findByApplicationIdInAndDueDateLessThanAndStatusNotIn(ids, today,
+                SATISFIED_OR_TERMINAL_STATUSES).stream().map(ComplianceRequirementResponse::from).toList();
     }
 
     @Transactional(readOnly = true)
     public boolean isStageComplianceMet(UUID stageId) {
-        if (stageId == null) return false;
-        var stage=stages.findById(stageId).orElse(null);if(stage==null)return false;
-        var plan=plans.findById(stage.getPlanId()).orElse(null);if(plan==null)return false;
-        GrantApplication app=applicationService.findApplication(plan.getApplicationId());
-        List<ComplianceRequirement> mandatoryRequirements = new java.util.ArrayList<>(requirementRepository.findByStageIdAndMandatoryTrue(stageId));
-        requirementRepository.findByApplicationIdAndStageNameIgnoreCase(app.getId(),stage.getStageName()).stream().filter(ComplianceRequirement::isMandatory).forEach(mandatoryRequirements::add);
-        var presentTemplates = mandatoryRequirements.stream()
+        var compliance = stageCompliance(stageId);
+        return !compliance.unavailable() && compliance.blockers().isEmpty();
+    }
+
+    @Transactional(readOnly = true)
+    public List<StageComplianceBlocker> stageComplianceBlockers(UUID stageId) {
+        return stageCompliance(stageId).blockers();
+    }
+
+    public record StageComplianceBlocker(UUID requirementId, UUID templateId, String title, String status) {}
+
+    private record StageCompliance(boolean unavailable, List<StageComplianceBlocker> blockers) {}
+
+    private StageCompliance stageCompliance(UUID stageId) {
+        var stage = stageId == null ? null : stages.findById(stageId).orElse(null);
+        var plan = stage == null ? null : plans.findById(stage.getPlanId()).orElse(null);
+        if (plan == null) {
+            return new StageCompliance(true, List.of());
+        }
+
+        GrantApplication app = applicationService.findApplication(plan.getApplicationId());
+        var mandatoryRequirements = java.util.stream.Stream.concat(
+                        requirementRepository.findByStageIdAndMandatoryTrue(stageId).stream(),
+                        requirementRepository.findByApplicationIdAndStageNameIgnoreCase(app.getId(), stage.getStageName()).stream()
+                                .filter(requirement -> requirement.getStageId() == null || stageId.equals(requirement.getStageId())))
+                .filter(ComplianceRequirement::isMandatory)
                 .filter(requirement -> app.getId().equals(requirement.getApplicationId()))
+                .distinct()
+                .toList();
+        var presentTemplates = mandatoryRequirements.stream()
                 .map(ComplianceRequirement::getTemplateId)
                 .collect(java.util.stream.Collectors.toSet());
-        var configured = templates.findBySchemeIdAndSchemeConfigVersionAndStageNameIgnoreCase(
-                app.getSchemeId(), app.getSchemeConfigVersion(), stage.getStageName());
-        if (configured.stream().filter(SchemeComplianceRequirement::isMandatory)
-                .anyMatch(template -> !presentTemplates.contains(template.getId()))) {
-            return false;
-        }
-        for (ComplianceRequirement req : mandatoryRequirements) {
-            if (req.getStatus() != ComplianceStatus.VERIFIED && req.getStatus() != ComplianceStatus.WAIVED) {
-                return false;
+
+        var blockers = new java.util.ArrayList<StageComplianceBlocker>();
+        for (ComplianceRequirement requirement : mandatoryRequirements) {
+            if (!SATISFIED_OR_TERMINAL_STATUSES.contains(requirement.getStatus())) {
+                blockers.add(new StageComplianceBlocker(requirement.getId(), requirement.getTemplateId(),
+                        requirement.getTitle(), requirement.getStatus().name()));
             }
         }
-        return true;
+        for (SchemeComplianceRequirement template : templates.findBySchemeIdAndSchemeConfigVersionAndStageNameIgnoreCase(
+                app.getSchemeId(), app.getSchemeConfigVersion(), stage.getStageName())) {
+            if (template.isActive() && template.isMandatory() && !presentTemplates.contains(template.getId())) {
+                blockers.add(new StageComplianceBlocker(null, template.getId(), template.getTitle(), "MISSING"));
+            }
+        }
+        return new StageCompliance(false, blockers);
     }
 
     public int checkAndProcessOverdue() {
@@ -240,14 +299,16 @@ public class ComplianceService {
 
         int processed = 0;
         for (ComplianceRequirement req : overdueList) {
-            req.setStatus(ComplianceStatus.OVERDUE);
+            if (req.getStatus() == ComplianceStatus.PENDING) {
+                req.setStatus(ComplianceStatus.OVERDUE);
+                requirementRepository.save(req);
+            }
             long daysOverdue = ChronoUnit.DAYS.between(req.getDueDate(), today);
 
             if (req.isMandatory()) {
                 nonComplianceService.createFlagForOverdue(req, Math.max(1, daysOverdue));
             }
 
-            requirementRepository.save(req);
             processed++;
         }
 

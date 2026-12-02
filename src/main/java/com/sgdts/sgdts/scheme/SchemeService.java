@@ -68,6 +68,12 @@ public class SchemeService {
         return schemeRepository.findAll(pageable).map(SchemeResponse::from);
     }
 
+    @Transactional(readOnly = true)
+    public Page<SchemeResponse> searchActiveSchemes(String term, Pageable pageable) {
+        if (term == null || term.isBlank()) return listSchemes(SchemeStatus.ACTIVE, pageable);
+        return schemeRepository.searchByStatus(SchemeStatus.ACTIVE, term.trim(), pageable).map(SchemeResponse::from);
+    }
+
     public SchemeResponse updateScheme(UUID id, UpdateSchemeRequest request) {
         Scheme scheme = findScheme(id);
         if (scheme.getStatus() != SchemeStatus.DRAFT) {

@@ -1,7 +1,7 @@
 // Launched by HistoricalOrderBrowserTest against an isolated Spring Boot server.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const assert=require('node:assert/strict')
-const [port,run,orderDate]=process.argv.slice(2)
+const [port,run,orderDate,applicationId]=process.argv.slice(2)
 const base='http://127.0.0.1:'+port
 async function main(){
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BINARY || undefined})
@@ -12,7 +12,7 @@ async function main(){
       page.on('pageerror',error=>console.error('Browser error:',error.message))
       page.on('response',response=>{if(response.status()>=400)console.log(response.status(),new URL(response.url()).pathname)})
       await page.goto(base+'/login')
-      await page.getByLabel('Official email').fill(role.toLowerCase()+'-'+run+'@example.test')
+      await page.getByLabel('Email').fill(role.toLowerCase()+'-'+run+'@example.test')
       await page.getByLabel('Password').fill(process.env.SGDTS_FIXTURE_PASSWORD)
       await page.getByRole('button',{name:'Sign in',exact:true}).click()
       await page.waitForURL('**/dashboard')
@@ -20,6 +20,9 @@ async function main(){
     }
     const admin=await login('ADMINISTRATOR')
     await admin.goto(base+'/admin/verification')
+    await admin.getByPlaceholder('Application UUID...').fill(applicationId)
+    await admin.getByRole('button',{name:'Inspect',exact:true}).click()
+    await admin.getByLabel('State or territory',{exact:true}).selectOption('HB')
     const panel=admin.getByRole('heading',{name:'Historical sanction orders'}).locator('..')
     const fixture=panel.getByText('BROWSER-'+run,{exact:false}).locator('..')
     await fixture.getByRole('button',{name:'Refer for review'}).click()
@@ -42,6 +45,7 @@ async function main(){
     await sanction.getByText('Sanction order · ARCHIVE-'+run).waitFor()
     await admin.reload()
     await admin.getByRole('button',{name:'Inspect assignments'}).click()
+    await admin.getByLabel('State or territory',{exact:true}).selectOption('HB')
     const row=admin.getByRole('row').filter({hasText:'FINANCE REVIEW'})
     await row.getByRole('combobox').selectOption('FINANCE_OFFICER-'+run)
     await row.getByPlaceholder('Required reason (at least 8 characters)').fill('Independent finance review of source order')

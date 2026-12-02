@@ -34,8 +34,68 @@ import {
 } from 'recharts'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useAuth } from '@/context/AuthContext'
+import { apiClient } from '@/api/client'
+import type { ApiResponse } from '@/types/api'
+
+type Metrics = {
+  users: Record<string, number>
+  officers: Record<string, number>
+  applications: Record<string, number>
+  compliance: Record<string, number>
+  workload: Record<string, number>
+  roles: { role: string; total: number }[]
+  jurisdictions: { state: string; district: string; total: number }[]
+  activity: { id: string; action: string; occurredAt: string; outcome: string }[]
+}
+
+function OperationsDashboard() {
+  const metrics = useQuery({
+    queryKey: ['admin-metrics'],
+    queryFn: async () => (await apiClient.get<ApiResponse<Metrics>>('/api/v1/admin/operations/metrics')).data.data,
+    refetchInterval: 30000,
+  })
+  const sections = metrics.data && [
+    ['Users', metrics.data.users],
+    ['Officers', { ...metrics.data.officers, unavailable: metrics.data.officers.total - metrics.data.officers.available }],
+    ['Application workload', metrics.data.applications],
+    ['Compliance', metrics.data.compliance],
+    ['Officer workload', metrics.data.workload],
+    ['Users by role', Object.fromEntries(metrics.data.roles.map(r => [r.role, r.total]))],
+    ['Districts with the most active officers', Object.fromEntries(metrics.data.jurisdictions.map(r => [r.state + ' / ' + r.district, r.total]))],
+  ] as const
+  return <div className="space-y-5">
+    <h1 className="text-2xl font-bold">Administration dashboard</h1>
+    <nav className="flex flex-wrap gap-4 text-sm text-blue-700">
+      <Link to="/admin/users">Users and officers</Link>
+      <Link to="/admin/jurisdictions">Jurisdictions</Link>
+      <Link to="/admin/verification">Case assignments</Link>
+      <Link to="/admin/compliance">Compliance</Link>
+      <Link to="/admin/audit">Audit activity</Link>
+    </nav>
+    {metrics.isLoading && <p role="status">Loading operational metrics…</p>}
+    {metrics.error && <p role="alert">{metrics.error.message}</p>}
+    <div className="grid gap-4 md:grid-cols-2">
+      {sections?.map(([title, values]) => <Card key={title}><CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+        <CardContent>{!Object.keys(values).length && <p>No records yet.</p>}<dl className="divide-y">{Object.entries(values).map(([key, value]) => <div className="flex justify-between py-2" key={key}>
+          <dt className="capitalize">{key.toLowerCase().replaceAll('_', ' ')}</dt><dd className="font-semibold">{value}</dd>
+        </div>)}</dl></CardContent></Card>)}
+      {metrics.data && <Card><CardHeader><CardTitle>Recent administrative actions</CardTitle></CardHeader><CardContent>
+        {metrics.data.activity.length === 0 && <p>No administrative actions recorded.</p>}
+        <ul className="divide-y">{metrics.data.activity.map(event => <li className="py-2 text-sm" key={event.id}>
+          <p className="capitalize">{event.action.toLowerCase().replaceAll('_', ' ')} · {event.outcome.toLowerCase()}</p>
+          <p className="text-slate-600">{formatDate(event.occurredAt)}</p>
+        </li>)}</ul>
+      </CardContent></Card>}
+    </div>
+  </div>
+}
 
 export const AdminDashboard: React.FC = () => {
+  const { isDemoDataMode } = useAuth()
+  return isDemoDataMode ? <DemoDashboard /> : <OperationsDashboard />
+}
+
+const DemoDashboard: React.FC = () => {
   const { isDemoDataMode, setIsDemoDataMode, backendOnline } = useAuth()
 
   // Fetch real data from backend APIs
@@ -112,6 +172,7 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <Link className="inline-block text-sm font-medium text-blue-700 underline" to="/admin/reports">View reports and analytics</Link>
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>

@@ -30,6 +30,13 @@ public class EligibilityController {
             @org.springframework.security.core.annotation.AuthenticationPrincipal com.sgdts.sgdts.security.AccountPrincipal actor) {
         access.requireRead(id,actor);
         EligibilityAssessment assessment = eligibilityService.getAssessment(id);
-        return ResponseEntity.ok(ApiResponse.success(EligibilityAssessmentResponse.from(assessment)));
+        var response = EligibilityAssessmentResponse.from(assessment);
+        if (actor != null && actor.role() == com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY) {
+            response.setAssessmentDetails(null);
+            response.setTotalScore(null);
+            response.setMaxPossibleScore(null);
+            response.setNormalizedScore(null);
+        }
+        return ResponseEntity.ok(ApiResponse.success(response));
     }
 }

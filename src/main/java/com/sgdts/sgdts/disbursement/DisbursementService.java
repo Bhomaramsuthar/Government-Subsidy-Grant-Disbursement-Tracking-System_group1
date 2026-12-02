@@ -308,7 +308,14 @@ public class DisbursementService {
         // Mandatory compliance must be VERIFIED before stage can go READY
         if (!complianceService.isStageComplianceMet(stage.getId())) {
             audit.rejected("STAGE_READY", "DISBURSEMENT_STAGE", stageId, "Mandatory compliance incomplete");
-            throw new BusinessException("Cannot prepare stage: mandatory compliance requirements are not verified");
+            var blockers = complianceService.stageComplianceBlockers(stageId).stream()
+                    .map(item -> {
+                        UUID reference = item.requirementId() == null ? item.templateId() : item.requirementId();
+                        return item.title() + " [" + reference + ", " + item.status() + "]";
+                    })
+                    .collect(java.util.stream.Collectors.joining(", "));
+            String message = "Cannot prepare stage: mandatory compliance requirements are not verified or waived";
+            throw new BusinessException(blockers.isEmpty() ? message : message + ". Outstanding requirements: " + blockers);
         }
 
         stage.setStatus(DisbursementStageStatus.READY);

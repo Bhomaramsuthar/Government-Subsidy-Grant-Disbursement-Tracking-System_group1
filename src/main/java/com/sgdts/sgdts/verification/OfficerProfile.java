@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.UUID;
 
 /** Persisted operational identity and jurisdiction for a verification officer. */
@@ -37,6 +38,24 @@ public class OfficerProfile {
 
     @Column(nullable = false)
     @Builder.Default private boolean active = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @org.hibernate.annotations.ColumnDefault("'AVAILABLE'")
+    @Builder.Default private OfficerAvailability availability = OfficerAvailability.AVAILABLE;
+
+    @Column(length = 32) private String mobile;
+    @Column(length = 120) private String designation;
+    @Column(length = 120) private String department;
+    private UUID supervisorId;
+    private LocalDate effectiveFrom;
+    private LocalDate effectiveUntil;
+
+    public boolean acceptsAssignments(LocalDate date) {
+        return active && availability == OfficerAvailability.AVAILABLE
+                && (effectiveFrom == null || !effectiveFrom.isAfter(date))
+                && (effectiveUntil == null || !effectiveUntil.isBefore(date));
+    }
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

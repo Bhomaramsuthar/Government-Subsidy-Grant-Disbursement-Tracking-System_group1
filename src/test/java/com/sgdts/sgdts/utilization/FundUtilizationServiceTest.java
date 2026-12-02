@@ -73,7 +73,7 @@ class FundUtilizationServiceTest {
         assertThat(resp).isNotNull();
         assertThat(resp.getAmountDisbursed()).isEqualByComparingTo("50000.00");
         assertThat(resp.getAmountUtilized()).isEqualByComparingTo("25000.00");
-        assertThat(resp.getUtilizationPercentage()).isEqualTo(50.0);
+        assertThat(resp.getUtilizationPercentage()).isEqualByComparingTo("50.0");
     }
 
     @Test
@@ -126,6 +126,15 @@ class FundUtilizationServiceTest {
     }
 
     @Test
+    @DisplayName("Utilization percentage handles zero and rounds half up")
+    void percentageUsesTwoDecimalPlaces() {
+        var zero = FundUtilization.builder().amountDisbursed(BigDecimal.ZERO).amountUtilized(BigDecimal.ZERO).build();
+        assertThat(FundUtilizationResponse.from(zero).getUtilizationPercentage()).isZero();
+        var partial = FundUtilization.builder().amountDisbursed(new BigDecimal("3.00")).amountUtilized(new BigDecimal("2.00")).build();
+        assertThat(FundUtilizationResponse.from(partial).getUtilizationPercentage()).isEqualByComparingTo("66.67");
+    }
+
+    @Test
     @DisplayName("Get summary aggregates disbursed, utilized, and pending amounts")
     void testGetSummary() {
         when(utilizationRepository.sumTotalAmountDisbursed()).thenReturn(new BigDecimal("100000.00"));
@@ -137,7 +146,7 @@ class FundUtilizationServiceTest {
         assertThat(summary.getTotalDisbursed()).isEqualByComparingTo("100000.00");
         assertThat(summary.getTotalUtilized()).isEqualByComparingTo("75000.00");
         assertThat(summary.getPendingUtilization()).isEqualByComparingTo("25000.00");
-        assertThat(summary.getUtilizationPercentage()).isEqualTo(75.0);
+        assertThat(summary.getUtilizationPercentage()).isEqualByComparingTo("75.0");
         assertThat(summary.getRecordCount()).isEqualTo(5L);
     }
 }

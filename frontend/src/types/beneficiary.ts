@@ -9,6 +9,7 @@ export interface BeneficiaryResponse {
   district: string
   state: string
   dateOfBirth: string
+  age?: number
   profileStatus: ProfileStatus
   createdAt: string
   updatedAt: string
@@ -21,7 +22,8 @@ export interface RegisterBeneficiaryRequest {
   address: string
   district: string
   state: string
-  dateOfBirth: string // YYYY-MM-DD
+  dateOfBirth: string
+  age?: number // YYYY-MM-DD
 }
 
 export interface UpdateBeneficiaryRequest {

@@ -23,6 +23,8 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.filter.CorsFilter;
 
 @Configuration
 @EnableWebSecurity
@@ -44,15 +46,25 @@ public class SecurityConfig {
         http
             .cors(Customizer.withDefaults())
             .csrf(AbstractHttpConfigurer::disable)
+            .headers(headers -> headers
+                .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+                .referrerPolicy(policy -> policy.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/auth/login").permitAll()
-                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register",
+                        "/api/v1/auth/recovery/request", "/api/v1/auth/recovery/reset").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/jurisdictions", "/api/v1/auth/recovery").permitAll()
+                .requestMatchers("/actuator/health/operations", "/actuator/health/operations/**").hasAnyRole("ADMINISTRATOR", "AUDITOR")
+                .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                .requestMatchers("/actuator/**").hasAnyRole("ADMINISTRATOR", "AUDITOR")
                 .requestMatchers("/api/v1/admin/accounts/**").hasRole("ADMINISTRATOR")
+                .requestMatchers("/api/v1/admin/jurisdictions/**", "/api/v1/admin/operations/**").hasRole("ADMINISTRATOR")
                 .requestMatchers("/api/v1/admin/officer-profiles/**").hasRole("ADMINISTRATOR")
                 .requestMatchers("/api/v1/admin/verification/**").hasRole("ADMINISTRATOR")
                 .requestMatchers(HttpMethod.POST,"/api/v1/schemes", "/api/v1/schemes/*/activate", "/api/v1/schemes/*/deactivate").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.GET,"/api/v1/schemes/*/routing-rules")
+                    .hasAnyRole("ADMINISTRATOR","AUDITOR","FIELD_OFFICER","FIELD_VERIFICATION_OFFICER","DISTRICT_OFFICER","SANCTIONING_OFFICER","FINANCE_OFFICER")
                 .requestMatchers(HttpMethod.PUT,"/api/v1/schemes/**").hasRole("ADMINISTRATOR")
                 .requestMatchers(HttpMethod.POST,"/api/v1/applications/*/eligibility-assessment").hasRole("ADMINISTRATOR")
                 .requestMatchers(HttpMethod.POST,"/api/v1/officer/workspace/tasks/*/sanction-decisions").hasRole("SANCTIONING_OFFICER")
@@ -66,24 +78,29 @@ public class SecurityConfig {
                     .hasRole("ADMINISTRATOR")
                 .requestMatchers(HttpMethod.GET,"/api/v1/verification/workflows/**", "/api/v1/applications/*/workflow")
                     .hasAnyRole("ADMINISTRATOR","FIELD_OFFICER","FIELD_VERIFICATION_OFFICER","DISTRICT_OFFICER","SANCTIONING_OFFICER","FINANCE_OFFICER","AUDITOR")
-                .requestMatchers(HttpMethod.GET,"/api/v1/payment-batches/**", "/api/v1/payment-jobs/**", "/api/v1/disbursement-plans/**", "/api/v1/disbursement-stages/**")
+                .requestMatchers(HttpMethod.GET,"/api/v1/payment-batches/**", "/api/v1/payment-jobs/**", "/api/v1/disbursement-plans/**", "/api/v1/disbursement-stages/**", "/api/v1/applications/*/disbursement-plan")
                     .hasAnyRole("FINANCE_OFFICER","AUDITOR","ADMINISTRATOR")
                 .requestMatchers("/api/v1/payment-batches/**", "/api/v1/payment-jobs/**", "/api/v1/disbursement-plans/**", "/api/v1/disbursement-stages/**")
                     .hasRole("FINANCE_OFFICER")
                 .anyRequest().authenticated()
             )
             .exceptionHandling(exceptions->exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
+            .addFilterAfter(new ApiRateLimitFilter(objectMapper), CorsFilter.class)
             .addFilterBefore(new SessionAuthenticationFilter(authService), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 
     @Bean
-    public CorsConfigurationSource corsConfigurationSource() {
+    public CorsConfigurationSource corsConfigurationSource(@Value("${sgdts.cors.allowed-origins:}") List<String> origins) {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("http://localhost:5173", "http://localhost:3000", "http://127.0.0.1:5173", "*"));
+        if (origins.stream().anyMatch(origin -> origin.contains("*"))) {
+            throw new IllegalArgumentException("CORS requires explicit origins");
+        }
+        configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("*"));
-        configuration.setAllowCredentials(true);
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-ID"));
+        configuration.setExposedHeaders(List.of("X-Correlation-ID", "Retry-After", "Content-Disposition"));
+        configuration.setAllowCredentials(false);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;

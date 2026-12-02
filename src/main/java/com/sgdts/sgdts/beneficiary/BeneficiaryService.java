@@ -23,10 +23,14 @@ public class BeneficiaryService {
 
     private final BeneficiaryRepository beneficiaryRepository;
 
+    public void lockForSubmission(UUID id) {
+        beneficiaryRepository.findForUpdate(id).orElseThrow(() -> new NotFoundException("Beneficiary", id));
+    }
+
     public BeneficiaryResponse register(RegisterBeneficiaryRequest request) {
-        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        String normalizedEmail = request.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
         if (beneficiaryRepository.findByEmail(normalizedEmail).isPresent()) {
-            throw new ConflictException("A beneficiary with email '" + normalizedEmail + "' already exists");
+            throw new ConflictException("An account or profile already exists for this email");
         }
 
         Beneficiary beneficiary = Beneficiary.builder()
@@ -41,7 +45,7 @@ public class BeneficiaryService {
                 .build();
 
         Beneficiary saved = beneficiaryRepository.save(beneficiary);
-        log.info("Registered beneficiary id={} email={}", saved.getId(), saved.getEmail());
+        log.info("Registered beneficiary id={}", saved.getId());
         return BeneficiaryResponse.from(saved);
     }
 

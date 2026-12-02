@@ -45,6 +45,8 @@ public class VerificationService {
     @Autowired(required = false)
     private BeneficiaryNotificationService beneficiaryNotificationService;
     @Autowired(required = false) private OfficerProfileRepository officerProfiles;
+    @Autowired private com.sgdts.sgdts.audit.OperationalAuditService operationalAudit;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired(required = false) private VerificationAuditRepository verificationAudits;
     @Autowired(required = false) private OfficerNotificationRepository officerNotifications;
     @Autowired(required = false) private SchemeVerificationRequirementRepository schemeRequirements;
@@ -243,6 +245,8 @@ public class VerificationService {
         if(principal.officerId()==null||!principal.officerId().equalsIgnoreCase(request.getActorId())) throw new AccessDeniedException("Decision actor must be the authenticated officer");
         TaskResponse response=recordDecision(taskId,request);
         if(verificationAudits!=null) verificationAudits.save(VerificationAuditEvent.builder().taskId(taskId).applicationId(task.getApplicationId()).actorId(principal.officerId()).actorRole(principal.role().name()).action("DECISION_RECORDED").resourceType("VERIFICATION_TASK").resourceId(taskId).reason(request.getComments()).outcome(request.getDecision().name()).build());
+        if (operationalAudit != null) operationalAudit.record(principal, "VERIFICATION_DECISION", "VERIFICATION_TASK",
+                taskId, task.getApplicationId(), null, "SUCCESS", "decision=" + request.getDecision());
         return response;
     }
 
@@ -261,19 +265,26 @@ public class VerificationService {
         if(actor==null || (actor.role()!=com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && actor.role()!=com.sgdts.sgdts.security.SgdtsRole.ADMINISTRATOR))
             throw new AccessDeniedException("Only field coordination staff or administrators may assign verification work");
         if(reason==null || reason.trim().length()<8) throw new BusinessException("Assignment or reassignment reason must contain at least 8 characters");
-        VerificationTask task=findTask(taskId);
+        VerificationTask task=taskRepository.lockById(taskId).orElseThrow(()->new NotFoundException("Verification task",taskId));
         if(task.isTerminal()) throw new ConflictException("Cannot reassign a completed or cancelled task");
         boolean coordinatorOwnsThisStage=task.getStage()==VerificationStage.INITIAL_REVIEW && task.getAssignedOfficerId()!=null && task.getAssignedOfficerId().equalsIgnoreCase(actor.officerId());
         boolean coordinatorOwnsThisCase=task.getStage()==VerificationStage.FIELD_VERIFICATION && taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream().anyMatch(previous->previous.getStage()==VerificationStage.INITIAL_REVIEW && previous.getStatus()==TaskStatus.COMPLETED && previous.getDecision()==Decision.APPROVE && actor.officerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
         if(actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && !coordinatorOwnsThisStage && !coordinatorOwnsThisCase)
             throw new AccessDeniedException("A field coordinator may route only work from their assigned district case");
         if(officerProfiles==null) throw new BusinessException("Officer profile and jurisdiction registry is unavailable");
-        OfficerProfile target=officerProfiles.findByOfficerIdIgnoreCase(newOfficerId==null?"":newOfficerId.trim()).filter(OfficerProfile::isActive)
-                .orElseThrow(()->new BusinessException("Target officer must have an active registered officer profile"));
-        if(userAccounts==null||userAccounts.findByOfficerIdIgnoreCase(target.getOfficerId()).filter(com.sgdts.sgdts.security.UserAccount::isActive).filter(a->roleFor(target.getOfficerType())==a.getRole()).isEmpty())
+        String staffId = newOfficerId == null ? "" : newOfficerId.trim();
+        var account = userAccounts == null ? java.util.Optional.<com.sgdts.sgdts.security.UserAccount>empty()
+                : userAccounts.lockByOfficerId(staffId).filter(com.sgdts.sgdts.security.UserAccount::isActive);
+        OfficerProfile target=officerProfiles.findByOfficerIdIgnoreCase(staffId)
+                .filter(profile -> profile.isActive() && profile.getAvailability()==OfficerAvailability.AVAILABLE)
+                .orElseThrow(()->new BusinessException("Target officer must be available with an effective jurisdiction"));
+        if(account.filter(a->roleFor(target.getOfficerType())==a.getRole()).isEmpty())
             throw new BusinessException("Target officer account must be active and match the registered profile role");
         OfficerType requiredType=switch(task.getStage()) {case INITIAL_REVIEW->OfficerType.FIELD_COORDINATOR;case FIELD_VERIFICATION->OfficerType.FIELD_VERIFICATION;case DISTRICT_REVIEW->OfficerType.DISTRICT_NODAL;case SENIOR_APPROVAL->OfficerType.STATE_REVIEW;case FINANCE_REVIEW->OfficerType.FINANCE_SANCTION;};
         if(target.getOfficerType()!=requiredType) throw new BusinessException("Target officer is not qualified for the task's workflow stage");
+        // Profiles provisioned through administration have a validated, effective jurisdiction.
+        if (!matchesCaseJurisdiction(task, target, account.orElseThrow()))
+            throw new BusinessException("Target officer is outside the application's jurisdiction");
         if(actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER) {
             OfficerProfile coordinator=officerProfiles.findByOfficerIdIgnoreCase(actor.officerId()).filter(OfficerProfile::isActive)
                     .orElseThrow(()->new AccessDeniedException("Field coordinator has no active jurisdiction profile"));
@@ -282,12 +293,48 @@ public class VerificationService {
             if(task.getStage()!=VerificationStage.FIELD_VERIFICATION) throw new AccessDeniedException("Field coordinators may assign field verification work only");
         }
         String previous=task.getAssignedOfficerId();
+        if (target.getOfficerId().equalsIgnoreCase(previous)) return TaskResponse.from(task);
         task.setAssignedOfficerId(target.getOfficerId());task.setAssignedOfficerType(target.getOfficerType());task.setAssignedAt(LocalDateTime.now());
         VerificationTask saved=taskRepository.save(task);
+        if (operationalAudit != null)
+            operationalAudit.record(actor, previous==null?"TASK_ASSIGNED":"TASK_REASSIGNED", "VERIFICATION_TASK",
+                    taskId, task.getApplicationId(), reason, "SUCCESS", previous+" -> "+target.getOfficerId());
         if(verificationAudits!=null) verificationAudits.save(VerificationAuditEvent.builder().taskId(taskId).applicationId(task.getApplicationId()).actorId(actor.officerId()==null?actor.email():actor.officerId()).actorRole(actor.role().name()).action(previous==null?"TASK_ASSIGNED":"TASK_REASSIGNED").resourceType("VERIFICATION_TASK").resourceId(taskId).reason(reason.trim()).outcome("Assigned to "+target.getOfficerId()+(previous==null?"":" from "+previous)).build());
         if(officerNotifications!=null) officerNotifications.save(OfficerNotification.builder().officerId(target.getOfficerId()).eventType(previous==null?"TASK_ASSIGNED":"TASK_REASSIGNED").message("A verification task has been assigned to your officer account").applicationId(task.getApplicationId()).taskId(taskId).build());
         if(officerNotifications!=null&&task.getStage()==VerificationStage.DISTRICT_REVIEW&&verificationReports!=null&&verificationReports.findFirstByApplicationIdOrderBySubmittedAtDesc(task.getApplicationId()).isPresent()) officerNotifications.save(OfficerNotification.builder().officerId(target.getOfficerId()).eventType("REPORT_SUBMITTED").message("A submitted field verification report is awaiting your district review").applicationId(task.getApplicationId()).taskId(taskId).build());
         return TaskResponse.from(saved);
+    }
+
+    private boolean matchesCaseJurisdiction(VerificationTask task, OfficerProfile target,
+            com.sgdts.sgdts.security.UserAccount account) {
+        var today = com.sgdts.sgdts.security.JurisdictionAssignmentsController.today();
+        var locality = jdbc.query("select jurisdiction_locality_id from grant_application where id=? for update",
+                (r,n)->java.util.Optional.ofNullable(r.getObject(1,UUID.class)),task.getApplicationId());
+        if (target.getEffectiveFrom()==null && target.getEffectiveUntil()==null
+                && (locality.isEmpty() || locality.getFirst().isEmpty())) return true;
+        boolean stateLevel = target.getOfficerType() == OfficerType.STATE_REVIEW
+                || target.getOfficerType() == OfficerType.FINANCE_SANCTION;
+        return jdbc.queryForObject("""
+                with recursive case_localities(id,parent_id) as (
+                    select n.id,n.parent_id from jurisdiction_nodes n
+                    join grant_application g on g.jurisdiction_locality_id=n.id where g.id=? and n.active=true
+                    union all
+                    select p.id,p.parent_id from jurisdiction_nodes p join case_localities child on child.parent_id=p.id
+                    where p.active=true
+                )
+                select count(*) from grant_application a join beneficiaries b on b.id=a.beneficiary_id
+                join analytics_jurisdictions j
+                    on lower(trim(b.state)) in (lower(trim(j.state_name)),lower(trim(j.state_code)))
+                    and lower(trim(b.district)) in (lower(trim(j.district_name)),lower(trim(j.district_code)))
+                where a.id=? and j.active=true and (
+                    (?=true and upper(trim(j.state_code))=? and (?=true or upper(trim(j.district_code))=?))
+                    or exists (select 1 from officer_jurisdictions x where x.account_id=? and x.district_id=j.id
+                         and x.primary_assignment=false and x.role=?
+                         and (x.locality_id is null or x.locality_id in (select id from case_localities))
+                         and x.effective_from<=?
+                         and (x.effective_until is null or x.effective_until>=?)))
+                """, Long.class, task.getApplicationId(), task.getApplicationId(), target.acceptsAssignments(today), target.getStateCode(),
+                stateLevel, target.getDistrictCode(),account.getId(),account.getRole().name(),today,today) == 1;
     }
 
     private com.sgdts.sgdts.security.SgdtsRole roleFor(OfficerType type){return switch(type){case FIELD_COORDINATOR,BLOCK_PROGRAMME->com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER;case FIELD_VERIFICATION->com.sgdts.sgdts.security.SgdtsRole.FIELD_VERIFICATION_OFFICER;case DISTRICT_NODAL->com.sgdts.sgdts.security.SgdtsRole.DISTRICT_OFFICER;case STATE_REVIEW->com.sgdts.sgdts.security.SgdtsRole.SANCTIONING_OFFICER;case FINANCE_SANCTION->com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER;case GENERAL_VERIFICATION->throw new BusinessException("General verification profiles cannot receive operational tasks");};}
@@ -375,6 +422,7 @@ public class VerificationService {
         for (VerificationTask t : tasks) {
             if (!t.isTerminal()) {
                 t.setStatus(TaskStatus.CANCELLED);
+                t.setCompletedAt(LocalDateTime.now());
                 taskRepository.save(t);
             }
         }

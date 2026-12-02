@@ -110,7 +110,6 @@ export const SchemeDetails: React.FC = () => {
                       <th className="px-4 py-2.5">Criterion</th>
                       <th className="px-4 py-2.5">Validation Rule</th>
                       <th className="px-4 py-2.5">Target Value</th>
-                      <th className="px-4 py-2.5 text-center">Score Weight</th>
                       <th className="px-4 py-2.5 text-right">Mandatory</th>
                     </tr>
                   </thead>
@@ -124,9 +123,6 @@ export const SchemeDetails: React.FC = () => {
                         <td className="px-4 py-3 font-mono">{c.type}</td>
                         <td className="px-4 py-3 font-semibold text-slate-800">
                           {c.expectedValue || 'Any Valid Input'}
-                        </td>
-                        <td className="px-4 py-3 text-center font-bold text-blue-600">
-                          {c.weight} pts
                         </td>
                         <td className="px-4 py-3 text-right">
                           {c.mandatory ? (
@@ -147,8 +143,8 @@ export const SchemeDetails: React.FC = () => {
             )}
           </div>
 
-          {/* Verification Pipeline Preview */}
-          <div>
+          <p className="text-sm text-slate-600">The backend assesses eligibility after you submit an application. Review the requirements above before applying.</p>
+          {Boolean(scheme.routingRules?.length) && <div>
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mb-3">
               <GitBranch className="h-4 w-4 text-indigo-600" />
               Multi-Stage Verification Workflow Preview
@@ -183,7 +179,7 @@ export const SchemeDetails: React.FC = () => {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* CTA Footer */}
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
@@ -192,7 +188,7 @@ export const SchemeDetails: React.FC = () => {
                 Cancel
               </Button>
             </Link>
-            <Link to={`/beneficiary/apply/${scheme.id}`}>
+            {scheme.status === 'ACTIVE' && <Link to={`/beneficiary/apply/${scheme.id}`}>
               <Button
                 variant="primary"
                 size="md"
@@ -200,7 +196,7 @@ export const SchemeDetails: React.FC = () => {
               >
                 Proceed to Online Application
               </Button>
-            </Link>
+            </Link>}
           </div>
         </CardContent>
       </Card>

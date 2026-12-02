@@ -50,19 +50,23 @@ class HistoricalOrderBrowserTest {
     @Autowired VerificationTaskRepository tasks;
     @Autowired DisbursementPlanRepository plans;
     @Autowired SanctionOrderRepository orders;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test void reconcileAndPrintThroughTheThreeWorkspaces() throws Exception {
         String password=UUID.randomUUID().toString(), run=UUID.randomUUID().toString().substring(0,8);
+        jdbc.update("insert into analytics_jurisdictions(id,state_code,district_code,state_name,district_name) values(?,?,?,?,?)",
+                UUID.randomUUID(), "HB", "SRC", "Historical Browser State", "Historical Browser District");
         for(var role:List.of(SgdtsRole.ADMINISTRATOR,SgdtsRole.SANCTIONING_OFFICER,SgdtsRole.FINANCE_OFFICER)){
             String officer=role==SgdtsRole.ADMINISTRATOR?null:role.name()+"-"+run;
             accounts.save(UserAccount.builder().email(role.name().toLowerCase()+"-"+run+"@example.test").role(role)
                     .officerId(officer).passwordHash(passwords.encode(password)).build());
             if(officer!=null) profiles.save(OfficerProfile.builder().officerId(officer).displayName(officer)
                     .officerType(role==SgdtsRole.FINANCE_OFFICER?OfficerType.FINANCE_SANCTION:OfficerType.STATE_REVIEW)
-                    .stateCode("MH").districtCode("PUNE").build());
+                    .stateCode("HB").districtCode("SRC").build());
         }
         var person=beneficiaries.save(Beneficiary.builder().fullName("Historical browser fixture").email(run+"@example.test")
-                .phone("9999999999").address("Test ward").state("MH").district("Pune").dateOfBirth(LocalDate.of(1990,1,1)).build());
+                .phone("9999999999").address("Test ward").state("Historical Browser State")
+                .district("Historical Browser District").dateOfBirth(LocalDate.of(1990,1,1)).build());
         var scheme=schemes.save(Scheme.builder().name("Browser fixture grant").minGrantAmount(BigDecimal.ONE).maxGrantAmount(new BigDecimal("50000")).build());
         var app=applications.save(GrantApplication.builder().referenceNumber("BROWSER-"+run).beneficiaryId(person.getId()).schemeId(scheme.getId())
                 .status(ApplicationStatus.APPROVED).requestedAmount(new BigDecimal("48000")).submittedAt(LocalDateTime.now().minusMonths(2)).build());
@@ -74,7 +78,7 @@ class HistoricalOrderBrowserTest {
         var plan=plans.save(DisbursementPlan.builder().applicationId(app.getId()).planStatus(DisbursementStatus.COMPLETED)
                 .totalSanctionedAmount(new BigDecimal("36000.50")).build());
         var cmd=new ProcessBuilder("node","scripts/test-historical-order-browser.cjs",Integer.toString(port),run,
-                LocalDate.now().minusDays(15).toString()).redirectErrorStream(true)
+                LocalDate.now().minusDays(15).toString(),app.getId().toString()).redirectErrorStream(true)
                 .redirectOutput(new java.io.File("target/historical-order-chrome.log"));
         cmd.environment().put("SGDTS_FIXTURE_PASSWORD",password);
         var child=cmd.start();

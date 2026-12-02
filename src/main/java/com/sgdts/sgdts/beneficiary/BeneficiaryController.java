@@ -27,6 +27,7 @@ public class BeneficiaryController {
 
     private final BeneficiaryService beneficiaryService;
     @Autowired private ApplicationAccessService access;
+    @Autowired(required = false) private JurisdictionDirectory directory;
 
     @PostMapping
     public ResponseEntity<ApiResponse<BeneficiaryResponse>> register(
@@ -56,8 +57,8 @@ public class BeneficiaryController {
 
     @GetMapping
     public ResponseEntity<ApiResponse<PagedResponse<BeneficiaryResponse>>> listAll(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "0") @jakarta.validation.constraints.Min(0) int page,
+            @RequestParam(defaultValue = "20") @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(100) int size,
             @AuthenticationPrincipal AccountPrincipal principal) {
         access.requireAdmin(principal);
         Pageable pageable = PageRequest.of(page, size);
@@ -74,6 +75,17 @@ public class BeneficiaryController {
             @Valid @RequestBody UpdateBeneficiaryRequest request,
             @AuthenticationPrincipal AccountPrincipal principal) {
         access.requireBeneficiaryOwner(id,principal);
+        if (principal.role() == com.sgdts.sgdts.security.SgdtsRole.BENEFICIARY
+                && (request.getState() != null || request.getDistrict() != null)) {
+            var saved = beneficiaryService.findById(id);
+            String state = request.getState() == null ? saved.getState() : request.getState().trim();
+            String district = request.getDistrict() == null ? saved.getDistrict() : request.getDistrict().trim();
+            if (!state.equals(saved.getState()) || !district.equals(saved.getDistrict())) {
+                var selected = directory.resolve(state, district);
+                request.setState(selected.state());
+                request.setDistrict(selected.district());
+            }
+        }
         BeneficiaryResponse response = beneficiaryService.update(id, request);
         return ResponseEntity.ok(ApiResponse.success("Beneficiary updated successfully", response));
     }

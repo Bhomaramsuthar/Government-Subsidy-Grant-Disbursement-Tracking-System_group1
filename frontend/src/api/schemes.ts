@@ -18,11 +18,15 @@ function isDemoMode(): boolean {
 let localSchemes = [...DEMO_SCHEMES]
 
 export const schemesApi = {
-  listSchemes: async (status?: SchemeStatus, page = 0, size = 20): Promise<PagedResponse<SchemeResponse>> => {
+  listSchemes: async (status?: SchemeStatus, page = 0, size = 20, query?: string): Promise<PagedResponse<SchemeResponse>> => {
     if (isDemoMode()) {
       let filtered = localSchemes
       if (status) {
         filtered = localSchemes.filter((s) => s.status === status)
+      }
+      if (query?.trim()) {
+        const term = query.trim().toLowerCase()
+        filtered = filtered.filter(scheme => [scheme.name, scheme.description].some(text => text?.toLowerCase().includes(term)))
       }
       return {
         content: filtered.slice(page * size, (page + 1) * size),
@@ -35,6 +39,7 @@ export const schemesApi = {
 
     const params: Record<string, string | number> = { page, size }
     if (status) params.status = status
+    if (query?.trim()) params.q = query.trim()
     const res = await apiClient.get<ApiResponse<PagedResponse<SchemeResponse>>>(
       '/api/v1/schemes',
       { params }

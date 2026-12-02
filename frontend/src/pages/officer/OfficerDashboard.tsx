@@ -63,6 +63,8 @@ export const OfficerDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {!isDemoDataMode && (role === 'DISTRICT_OFFICER' || role === 'SANCTIONING_OFFICER' || role === 'FINANCE_OFFICER') &&
+        <Link className="inline-block text-sm font-medium text-blue-700 underline" to="/officer/reports">View reports and analytics</Link>}
       {/* Officer Hero Banner */}
       <div className="bg-slate-900 text-white rounded-xl p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
