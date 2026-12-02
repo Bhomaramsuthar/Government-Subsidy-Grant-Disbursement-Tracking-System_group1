@@ -22,6 +22,11 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.sgdts.sgdts.security.AccountPrincipal;
+import com.sgdts.sgdts.security.SgdtsRole;
+import com.sgdts.sgdts.security.ApplicationAccessService;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -45,6 +50,8 @@ class VerificationControllerTest {
     @MockitoBean
     private VerificationService verificationService;
 
+    @MockitoBean private ApplicationAccessService applicationAccess;
+
     private UUID appId;
     private UUID taskId;
     private TaskResponse sampleTaskResponse;
@@ -52,6 +59,8 @@ class VerificationControllerTest {
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccountPrincipal(UUID.randomUUID(),"officer@example.gov",SgdtsRole.FIELD_OFFICER,"OFFICER_001",null),null,List.of()));
         appId = UUID.randomUUID();
         taskId = UUID.randomUUID();
 
@@ -77,6 +86,8 @@ class VerificationControllerTest {
                 .createdAt(LocalDateTime.now())
                 .build();
     }
+
+    @org.junit.jupiter.api.AfterEach void clearSecurityContext(){SecurityContextHolder.clearContext();}
 
     @Test
     @DisplayName("POST /api/v1/verification/workflows creates workflow with 201 CREATED")
@@ -111,7 +122,7 @@ class VerificationControllerTest {
     @Test
     @DisplayName("GET /api/v1/verification/tasks returns pending tasks for officer")
     void testGetPendingTasks() throws Exception {
-        when(verificationService.getPendingTasks(eq("OFFICER_001"), any()))
+        when(verificationService.officerTasks(eq("OFFICER_001"), eq(SgdtsRole.FIELD_OFFICER), eq(true), any()))
                 .thenReturn(new PageImpl<>(List.of(sampleTaskResponse)));
 
         mockMvc.perform(get("/api/v1/verification/tasks?officerId=OFFICER_001&page=0&size=10"))
@@ -129,7 +140,7 @@ class VerificationControllerTest {
 
         sampleTaskResponse.setStatus(TaskStatus.COMPLETED);
         sampleTaskResponse.setDecision(Decision.APPROVE);
-        when(verificationService.recordDecision(eq(taskId), any())).thenReturn(sampleTaskResponse);
+        when(verificationService.recordDecision(eq(taskId), any(), any(AccountPrincipal.class))).thenReturn(sampleTaskResponse);
 
         mockMvc.perform(post("/api/v1/verification/tasks/{taskId}/decisions", taskId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -143,9 +154,9 @@ class VerificationControllerTest {
     @DisplayName("POST /api/v1/verification/tasks/{taskId}/reassign reassigns task")
     void testReassignTask() throws Exception {
         sampleTaskResponse.setAssignedOfficerId("OFFICER_002");
-        when(verificationService.reassignTask(taskId, "OFFICER_002")).thenReturn(sampleTaskResponse);
+        when(verificationService.reassignTask(eq(taskId), eq("OFFICER_002"), org.mockito.ArgumentMatchers.anyString(), any(AccountPrincipal.class))).thenReturn(sampleTaskResponse);
 
-        mockMvc.perform(post("/api/v1/verification/tasks/{taskId}/reassign?officerId=OFFICER_002", taskId))
+        mockMvc.perform(post("/api/v1/verification/tasks/{taskId}/reassign?officerId=OFFICER_002&reason=Workload%20balancing%20review", taskId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.assignedOfficerId").value("OFFICER_002"));
     }

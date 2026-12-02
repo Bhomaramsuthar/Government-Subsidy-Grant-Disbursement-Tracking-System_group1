@@ -29,8 +29,10 @@ public class DisbursementService {
     private final DisbursementStageRepository stageRepository;
     private final ApplicationService applicationService;
     private final ComplianceService complianceService;
-    private final FundUtilizationService fundUtilizationService;
-    private final SupplementarySanctionRepository supplementarySanctionRepository;
+    private final PaymentBatchService payments;
+    private final PaymentAudit audit;
+    private final com.sgdts.sgdts.verification.SanctionOrderRepository sanctionOrders;
+
 
     private static final List<DisbursementStatus> BLOCKING_PLAN_STATUSES = List.of(
             DisbursementStatus.DRAFT,
@@ -51,15 +53,21 @@ public class DisbursementService {
             throw new ConflictException("An active or draft disbursement plan already exists for this application");
         }
 
+        var sanction = sanctionOrders.lockForPlan(application.getId())
+                .filter(order -> order.getValidatedAt() != null)
+                .orElseThrow(() -> new BusinessException("A financially validated sanction order is required to create a plan"));
+        if (planRepository.existsByApplicationId(application.getId()))
+            throw new ConflictException("A plan already exists for this sanction order");
         DisbursementPlan plan = DisbursementPlan.builder()
                 .applicationId(request.getApplicationId())
-                .totalSanctionedAmount(application.getRequestedAmount())
+                .totalSanctionedAmount(sanction.getSanctionedAmount())
                 .planStatus(DisbursementStatus.DRAFT)
                 .notes(request.getNotes())
-                .createdBy(request.getCreatedBy())
+                .createdBy(PaymentAudit.actorId())
                 .build();
 
         DisbursementPlan saved = planRepository.save(plan);
+        audit.record("PLAN_CREATED", "DISBURSEMENT_PLAN", saved.getId(), application.getId(), null);
         log.info("Created disbursement plan id={} for application={}", saved.getId(), saved.getApplicationId());
         return DisbursementPlanResponse.from(saved, List.of());
     }
@@ -84,29 +92,27 @@ public class DisbursementService {
         if (plan.getPlanStatus() != DisbursementStatus.COMPLETED) {
             throw new BusinessException("A supplementary disbursement can only follow a completed plan");
         }
-        if (request.getSanctionReference().trim().isBlank() || request.getReason().trim().isBlank()) {
-            throw new BusinessException("A formal sanction reference and reason are required");
-        }
-        GrantApplication app = applicationService.findApplication(plan.getApplicationId());
-        if (app.getStatus() != ApplicationStatus.APPROVED) {
-            throw new BusinessException("Only an approved application can receive a supplementary disbursement");
-        }
-        List<DisbursementStage> stages = stageRepository.findByPlanIdOrderByStageNumberAsc(planId);
-        int nextNumber = stages.stream().mapToInt(DisbursementStage::getStageNumber).max().orElse(0) + 1;
-        plan.setTotalSanctionedAmount(plan.getTotalSanctionedAmount().add(request.getAmount()));
-        plan.setPlanStatus(DisbursementStatus.ACTIVE);
-        plan.setUpdatedBy(request.getApprovedBy().trim());
-        plan.setNotes(((plan.getNotes() == null ? "" : plan.getNotes() + "\n")
-                + "Supplementary sanction " + request.getSanctionReference().trim() + ": " + request.getReason().trim()).trim());
-        planRepository.save(plan);
-        supplementarySanctionRepository.save(SupplementarySanction.builder()
-                .planId(planId).amount(request.getAmount()).sanctionReference(request.getSanctionReference().trim())
-                .reason(request.getReason().trim()).approvedBy(request.getApprovedBy().trim()).build());
-        stageRepository.save(DisbursementStage.builder().planId(planId).stageNumber(nextNumber)
-                .stageName("Supplementary tranche " + nextNumber).amount(request.getAmount())
-                .releaseCondition("Supplementary sanction " + request.getSanctionReference().trim())
-                .status(DisbursementStageStatus.SCHEDULED).notes(request.getReason().trim()).build());
-        return DisbursementPlanResponse.from(plan, stageRepository.findByPlanIdOrderByStageNumberAsc(planId));
+        throw new BusinessException("An additional sanction requires a separately issued order. Finance cannot increase the sanctioned amount.");
+    }
+
+    private DisbursementPlan lockPlan(UUID id) {
+        return planRepository.lockById(id).orElseThrow(() -> new NotFoundException("DisbursementPlan", id));
+    }
+
+    private DisbursementPlan lockStagePlan(UUID stageId) {
+        var ids = stageRepository.planIdsForStages(List.of(stageId));
+        if (ids.isEmpty()) throw new NotFoundException("DisbursementStage", stageId);
+        return lockPlan(ids.getFirst());
+    }
+
+    private void requireDraft(DisbursementPlan plan) {
+        if (plan.getPlanStatus() != DisbursementStatus.DRAFT)
+            throw new BusinessException("Change allocations while the plan is DRAFT");
+    }
+
+    private void validateAmount(BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0 || amount.scale() > 2 || amount.precision() - amount.scale() > 17)
+            throw new BusinessException("Stage amount must be positive and fit a two-decimal currency amount");
     }
 
     @Transactional(readOnly = true)
@@ -116,20 +122,18 @@ public class DisbursementService {
     }
 
     public DisbursementPlanResponse updatePlan(UUID id, UpdateDisbursementPlanRequest request) {
-        DisbursementPlan plan = findPlan(id);
+        DisbursementPlan plan = lockPlan(id);
         if (request.getNotes() != null) {
             plan.setNotes(request.getNotes());
         }
-        if (request.getUpdatedBy() != null) {
-            plan.setUpdatedBy(request.getUpdatedBy());
-        }
+        plan.setUpdatedBy(PaymentAudit.actorId());
         DisbursementPlan saved = planRepository.save(plan);
         List<DisbursementStage> stages = stageRepository.findByPlanIdOrderByStageNumberAsc(plan.getId());
         return DisbursementPlanResponse.from(saved, stages);
     }
 
     public DisbursementPlanResponse activatePlan(UUID id) {
-        DisbursementPlan plan = findPlan(id);
+        DisbursementPlan plan = lockPlan(id);
 
         if (plan.getPlanStatus() != DisbursementStatus.DRAFT && plan.getPlanStatus() != DisbursementStatus.ON_HOLD) {
             throw new BusinessException("Cannot activate plan with status: " + plan.getPlanStatus());
@@ -147,14 +151,30 @@ public class DisbursementService {
                     + ") must equal total sanctioned amount (" + plan.getTotalSanctionedAmount() + ")");
         }
 
+        var application = applicationService.findApplication(plan.getApplicationId());
+        var order = sanctionOrders.findByApplicationId(application.getId());
+        if (application.getStatus() != ApplicationStatus.APPROVED || order.isEmpty() || order.get().getValidatedAt() == null
+                || order.get().getSanctionedAmount().compareTo(plan.getTotalSanctionedAmount()) != 0)
+            throw new BusinessException("Activation requires an approved application and matching financially validated order");
+
+        var numbers = new java.util.HashSet<Integer>();
+        for (var stage : stages) {
+            if (stage.getStatus() == DisbursementStageStatus.CANCELLED) continue;
+            if (stage.getStatus() == DisbursementStageStatus.ON_HOLD) throw new BusinessException("Resolve held stages before activation");
+            validateAmount(stage.getAmount());
+            if (stage.getStageNumber() < 1 || !numbers.add(stage.getStageNumber()) || stage.getScheduledDate() == null)
+                throw new BusinessException("Every tranche requires a unique positive stage number and scheduled date");
+        }
         plan.setPlanStatus(DisbursementStatus.ACTIVE);
+        plan.setActivatedAt(LocalDateTime.now());
+        audit.record("PLAN_ACTIVATED", "DISBURSEMENT_PLAN", id, plan.getApplicationId(), null);
         DisbursementPlan saved = planRepository.save(plan);
         log.info("Activated disbursement plan id={}", saved.getId());
         return DisbursementPlanResponse.from(saved, stages);
     }
 
     public DisbursementPlanResponse holdPlan(UUID id) {
-        DisbursementPlan plan = findPlan(id);
+        DisbursementPlan plan = lockPlan(id);
         if (plan.getPlanStatus() != DisbursementStatus.ACTIVE) {
             throw new BusinessException("Only ACTIVE plans can be put ON_HOLD. Current status: " + plan.getPlanStatus());
         }
@@ -166,7 +186,7 @@ public class DisbursementService {
     }
 
     public DisbursementPlanResponse cancelPlan(UUID id) {
-        DisbursementPlan plan = findPlan(id);
+        DisbursementPlan plan = lockPlan(id);
         if (plan.getPlanStatus() != DisbursementStatus.DRAFT && plan.getPlanStatus() != DisbursementStatus.ACTIVE) {
             throw new BusinessException("Cannot cancel plan in status: " + plan.getPlanStatus());
         }
@@ -180,11 +200,10 @@ public class DisbursementService {
     // ================= STAGE OPERATIONS =================
 
     public DisbursementStageResponse addStage(UUID planId, CreateDisbursementStageRequest request) {
-        DisbursementPlan plan = findPlan(planId);
+        DisbursementPlan plan = lockPlan(planId);
+        requireDraft(plan);
+        validateAmount(request.getAmount());
 
-        if (plan.getPlanStatus() == DisbursementStatus.COMPLETED || plan.getPlanStatus() == DisbursementStatus.CANCELLED) {
-            throw new BusinessException("Cannot add stages to a " + plan.getPlanStatus() + " plan");
-        }
 
         if (stageRepository.existsByPlanIdAndStageNumber(planId, request.getStageNumber())) {
             throw new ConflictException("Stage number " + request.getStageNumber() + " already exists in this plan");
@@ -210,6 +229,7 @@ public class DisbursementService {
                 .build();
 
         DisbursementStage saved = stageRepository.save(stage);
+        audit.record("STAGE_CREATED", "DISBURSEMENT_STAGE", saved.getId(), plan.getApplicationId(), saved.getStageName());
         log.info("Added stage {} to plan id={}", saved.getStageNumber(), planId);
         return DisbursementStageResponse.from(saved);
     }
@@ -234,13 +254,17 @@ public class DisbursementService {
     }
 
     public DisbursementStageResponse updateStage(UUID stageId, UpdateDisbursementStageRequest request) {
+        var plan = lockStagePlan(stageId);
         DisbursementStage stage = findStage(stageId);
-        if (stage.getStatus() == DisbursementStageStatus.DISBURSED || stage.getStatus() == DisbursementStageStatus.CANCELLED) {
-            throw new BusinessException("Cannot update stage in status: " + stage.getStatus());
-        }
-
+        if (stage.getStatus() != DisbursementStageStatus.SCHEDULED)
+            throw new BusinessException("Only scheduled stages can be edited");
+        if (plan.getPlanStatus() != DisbursementStatus.DRAFT && plan.getPlanStatus() != DisbursementStatus.ACTIVE)
+            throw new BusinessException("The plan is closed or on hold");
+        if (request.getStageName() != null && request.getStageName().isBlank())
+            throw new BusinessException("A stage name is required");
         if (request.getAmount() != null && request.getAmount().compareTo(stage.getAmount()) != 0) {
-            DisbursementPlan plan = findPlan(stage.getPlanId());
+            requireDraft(plan);
+            validateAmount(request.getAmount());
             BigDecimal currentSumWithoutThis = stageRepository.sumAmountByPlanIdAndStatusNot(stage.getPlanId(), DisbursementStageStatus.CANCELLED)
                     .subtract(stage.getAmount());
             BigDecimal newTotal = currentSumWithoutThis.add(request.getAmount());
@@ -252,6 +276,7 @@ public class DisbursementService {
         }
 
         if (request.getStageName() != null) {
+            if (!request.getStageName().equals(stage.getStageName())) requireDraft(plan);
             stage.setStageName(request.getStageName());
         }
         if (request.getScheduledDate() != null) {
@@ -265,11 +290,15 @@ public class DisbursementService {
         }
 
         DisbursementStage saved = stageRepository.save(stage);
+        audit.record("STAGE_UPDATED", "DISBURSEMENT_STAGE", stageId, plan.getApplicationId(), saved.getStageName());
         log.info("Updated stage id={}", stageId);
         return DisbursementStageResponse.from(saved);
     }
 
     public DisbursementStageResponse prepareStage(UUID stageId) {
+        var plan = lockStagePlan(stageId);
+        if (plan.getPlanStatus() != DisbursementStatus.ACTIVE)
+            throw new BusinessException("Activate the plan before preparing a stage");
         DisbursementStage stage = findStage(stageId);
 
         if (stage.getStatus() != DisbursementStageStatus.SCHEDULED) {
@@ -278,58 +307,26 @@ public class DisbursementService {
 
         // Mandatory compliance must be VERIFIED before stage can go READY
         if (!complianceService.isStageComplianceMet(stage.getId())) {
+            audit.rejected("STAGE_READY", "DISBURSEMENT_STAGE", stageId, "Mandatory compliance incomplete");
             throw new BusinessException("Cannot prepare stage: mandatory compliance requirements are not verified");
         }
 
         stage.setStatus(DisbursementStageStatus.READY);
         DisbursementStage saved = stageRepository.save(stage);
+        audit.record("STAGE_READY", "DISBURSEMENT_STAGE", stageId, plan.getApplicationId(), null);
         log.info("Prepared stage id={} -> READY", stageId);
         return DisbursementStageResponse.from(saved);
     }
 
     public DisbursementStageResponse releaseStage(UUID stageId) {
-        DisbursementStage stage = findStage(stageId);
-
-        // A DISBURSED or CANCELLED stage cannot be released again
-        if (stage.getStatus() == DisbursementStageStatus.DISBURSED || stage.getStatus() == DisbursementStageStatus.CANCELLED) {
-            throw new BusinessException("Cannot release stage in status: " + stage.getStatus());
-        }
-
-        DisbursementPlan plan = findPlan(stage.getPlanId());
-        if (plan.getPlanStatus() != DisbursementStatus.ACTIVE) {
-            throw new BusinessException("Cannot release stage when plan status is: " + plan.getPlanStatus());
-        }
-
-        // Check mandatory compliance for that stage is VERIFIED
-        if (!complianceService.isStageComplianceMet(stage.getId())) {
-            throw new BusinessException("Cannot release stage: mandatory compliance requirements are not verified");
-        }
-
-        stage.setStatus(DisbursementStageStatus.PROCESSING);
-        stage.setStatus(DisbursementStageStatus.DISBURSED);
-        stage.setReleasedAt(LocalDateTime.now());
-        DisbursementStage saved = stageRepository.save(stage);
-
-        // Create FundUtilization record with amountDisbursed=stage.amount, amountUtilized=0
-        fundUtilizationService.recordStageDisbursement(plan.getApplicationId(), stage.getId(), stage.getAmount());
-
-        // Check if all non-cancelled stages are disbursed to mark plan completed
-        List<DisbursementStage> stages = stageRepository.findByPlanIdOrderByStageNumberAsc(plan.getId());
-        boolean allFinished = stages.stream()
-                .filter(s -> s.getStatus() != DisbursementStageStatus.CANCELLED)
-                .allMatch(s -> s.getStatus() == DisbursementStageStatus.DISBURSED);
-
-        if (allFinished) {
-            plan.setPlanStatus(DisbursementStatus.COMPLETED);
-            planRepository.save(plan);
-            log.info("All stages disbursed; marked plan id={} COMPLETED", plan.getId());
-        }
-
-        log.info("Released stage id={} amount={}", stageId, saved.getAmount());
-        return DisbursementStageResponse.from(saved);
+        var batch = payments.create(List.of(stageId));
+        payments.validate(batch.id());
+        payments.process(batch.id());
+        return getStage(stageId);
     }
 
     public DisbursementStageResponse holdStage(UUID stageId) {
+        requireDraft(lockStagePlan(stageId));
         DisbursementStage stage = findStage(stageId);
         if (stage.getStatus() == DisbursementStageStatus.DISBURSED || stage.getStatus() == DisbursementStageStatus.CANCELLED) {
             throw new BusinessException("Cannot hold stage in status: " + stage.getStatus());
@@ -341,12 +338,15 @@ public class DisbursementService {
     }
 
     public DisbursementStageResponse cancelStage(UUID stageId) {
+        var plan = lockStagePlan(stageId);
+        requireDraft(plan);
         DisbursementStage stage = findStage(stageId);
-        if (stage.getStatus() == DisbursementStageStatus.DISBURSED) {
-            throw new BusinessException("Cannot cancel an already DISBURSED stage");
+        if (stage.getStatus() != DisbursementStageStatus.SCHEDULED && stage.getStatus() != DisbursementStageStatus.ON_HOLD) {
+            throw new BusinessException("Only a scheduled or held draft stage can be cancelled");
         }
         stage.setStatus(DisbursementStageStatus.CANCELLED);
         DisbursementStage saved = stageRepository.save(stage);
+        audit.record("STAGE_CANCELLED", "DISBURSEMENT_STAGE", stageId, plan.getApplicationId(), null);
         log.info("Cancelled stage id={}", stageId);
         return DisbursementStageResponse.from(saved);
     }

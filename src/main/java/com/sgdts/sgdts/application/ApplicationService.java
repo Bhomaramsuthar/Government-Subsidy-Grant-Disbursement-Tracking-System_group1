@@ -51,7 +51,7 @@ public class ApplicationService {
         }
 
         // Scheme must exist (status check happens at submit, not at draft creation)
-        schemeService.findScheme(request.getSchemeId());
+        Scheme scheme = schemeService.findScheme(request.getSchemeId());
 
         String refNumber = "APP-" + System.currentTimeMillis();
 
@@ -59,6 +59,7 @@ public class ApplicationService {
                 .referenceNumber(refNumber)
                 .beneficiaryId(request.getBeneficiaryId())
                 .schemeId(request.getSchemeId())
+                .schemeConfigVersion(scheme.getConfigVersion())
                 .requestedAmount(request.getRequestedAmount())
                 .eligibilityData(serializeMap(request.getEligibilityData()))
                 .status(ApplicationStatus.DRAFT)

@@ -2,65 +2,86 @@ package com.sgdts.sgdts.documents;
 
 import com.sgdts.sgdts.application.ApplicationRepository;
 import com.sgdts.sgdts.application.GrantApplication;
+import com.sgdts.sgdts.audit.OperationalAuditService;
 import com.sgdts.sgdts.common.BusinessException;
+import com.sgdts.sgdts.common.ConflictException;
 import com.sgdts.sgdts.common.NotFoundException;
+import com.sgdts.sgdts.security.AccountPrincipal;
+import com.sgdts.sgdts.security.SgdtsRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
-@Service
-@RequiredArgsConstructor
-@Transactional
+@Service @RequiredArgsConstructor @Transactional
 public class ApplicationDocumentService {
-    private static final long MAX_FILE_SIZE = 10L * 1024 * 1024;
     private final ApplicationDocumentRepository documentRepository;
     private final ApplicationRepository applicationRepository;
+    private final DocumentFileValidator validator;
+    private final DocumentReviewRecordRepository reviewHistory;
+    private final OperationalAuditService audit;
+    private final DocumentContentStorage storage;
 
-    public ApplicationDocumentResponse upload(UUID applicationId, UUID beneficiaryId, String documentType,
-                                               String notes, MultipartFile file) {
-        GrantApplication application = applicationRepository.findById(applicationId)
-                .orElseThrow(() -> new NotFoundException("Application", applicationId));
-        if (!application.getBeneficiaryId().equals(beneficiaryId))
-            throw new BusinessException("The selected beneficiary does not own this application");
-        if (file == null || file.isEmpty()) throw new BusinessException("Choose a document to upload");
-        if (file.getSize() > MAX_FILE_SIZE) throw new BusinessException("Files must be 10 MB or smaller");
-        String originalName = file.getOriginalFilename() == null ? "supporting-document" : file.getOriginalFilename();
-        String normalizedName = originalName.replace('\\', '/');
-        String name = normalizedName.substring(normalizedName.lastIndexOf('/') + 1);
-        if (name.isBlank()) name = "supporting-document";
-        if (name.length() > 255) name = name.substring(name.length() - 255);
-        String type = file.getContentType() == null ? "application/octet-stream" : file.getContentType();
-        if (!List.of("application/pdf", "image/jpeg", "image/png", "image/gif", "image/webp", "text/plain",
-                "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                .contains(type)) throw new BusinessException("Upload a JPG, PNG, PDF, TXT, DOC, or DOCX file");
-        try {
-            ApplicationDocument saved = documentRepository.save(ApplicationDocument.builder()
-                    .applicationId(applicationId).beneficiaryId(beneficiaryId)
-                    .documentType(documentType == null || documentType.isBlank() ? "Supporting document" : documentType.trim())
-                    .fileName(name).contentType(type).fileSize(file.getSize()).content(file.getBytes()).notes(notes).build());
-            return ApplicationDocumentResponse.from(saved);
-        } catch (IOException e) {
-            throw new BusinessException("Could not read the uploaded document");
+    public ApplicationDocumentResponse upload(UUID applicationId,String documentType,String notes,MultipartFile file,AccountPrincipal actor,UUID replaceDocumentId){
+        GrantApplication application=applicationRepository.findById(applicationId).orElseThrow(()->new NotFoundException("Application",applicationId));
+        byte[] bytes;try{bytes=file==null?null:file.getBytes();}catch(IOException ex){throw new BusinessException("Could not read the uploaded document");}
+        var validated=validator.validate(file==null?null:file.getOriginalFilename(),file==null?null:file.getContentType(),bytes);
+        UUID groupId;int version;ApplicationDocument previous=null;
+        if(replaceDocumentId!=null){
+            previous=documentRepository.findByIdAndApplicationId(replaceDocumentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",replaceDocumentId));
+            if(!previous.isCurrentVersion())throw new ConflictException("Only the current document version can be replaced");
+            groupId=previous.getDocumentGroupId();version=previous.getVersionNumber()+1;
+            previous.setCurrentVersion(false);previous.setReviewStatus(DocumentReviewStatus.SUPERSEDED);documentRepository.save(previous);
+        }else{groupId=UUID.randomUUID();version=1;}
+        String uploader=actor==null?"SYSTEM":actor.officerId()!=null?actor.officerId():actor.beneficiaryId()!=null?actor.beneficiaryId().toString():actor.id().toString();
+        DocumentContentStorage.StoredObject stored;try{stored=storage.store(groupId,version,validated.contentType(),bytes);}catch(RuntimeException ex){throw new StorageUnavailableException("Secure document storage is unavailable; the document was not accepted");}
+        ApplicationDocument saved;
+        try{
+            saved=documentRepository.save(ApplicationDocument.builder().applicationId(applicationId).beneficiaryId(application.getBeneficiaryId()).documentGroupId(groupId).versionNumber(version).currentVersion(true).documentType(documentType==null||documentType.isBlank()?"Supporting document":documentType.trim()).fileName(validated.fileName()).contentType(validated.contentType()).fileSize(bytes.length).sha256(sha256(bytes)).uploadedBy(uploader).reviewStatus(DocumentReviewStatus.UPLOADED).storageKey(stored.storageKey()).content(stored.databaseContent()).notes(notes).build());
+            audit.record(actor,replaceDocumentId==null?"DOCUMENT_UPLOADED":"DOCUMENT_VERSION_REPLACED","APPLICATION_DOCUMENT",saved.getId(),applicationId,notes,"SUCCESS","version="+version+"; category="+saved.getDocumentType()+"; sha256="+saved.getSha256());
         }
+        catch(RuntimeException ex){storage.delete(stored.storageKey());throw ex;}
+        return ApplicationDocumentResponse.from(saved);
     }
 
-    @Transactional(readOnly = true)
-    public List<ApplicationDocumentResponse> list(UUID applicationId) {
-        if (!applicationRepository.existsById(applicationId)) throw new NotFoundException("Application", applicationId);
-        return documentRepository.findByApplicationIdOrderByUploadedAtDesc(applicationId).stream()
-                .map(ApplicationDocumentResponse::from).toList();
+    @Transactional(readOnly=true) public List<ApplicationDocumentResponse> list(UUID applicationId){
+        if(!applicationRepository.existsById(applicationId))throw new NotFoundException("Application",applicationId);
+        return documentRepository.findByApplicationIdOrderByUploadedAtDesc(applicationId).stream().map(ApplicationDocumentResponse::from).toList();
     }
-
-    @Transactional(readOnly = true)
-    public ApplicationDocument get(UUID applicationId, UUID documentId) {
-        ApplicationDocument doc = documentRepository.findById(documentId)
-                .orElseThrow(() -> new NotFoundException("ApplicationDocument", documentId));
-        if (!doc.getApplicationId().equals(applicationId)) throw new NotFoundException("ApplicationDocument", documentId);
-        return doc;
+    @Transactional(readOnly=true) public List<ApplicationDocumentResponse> versions(UUID applicationId,UUID groupId){
+        return documentRepository.findByDocumentGroupIdOrderByVersionNumberDesc(groupId).stream().filter(d->d.getApplicationId().equals(applicationId)).map(ApplicationDocumentResponse::from).toList();
     }
+    public ApplicationDocument get(UUID applicationId,UUID documentId,AccountPrincipal actor){
+        ApplicationDocument doc=documentRepository.findByIdAndApplicationId(documentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",documentId));
+        audit.record(actor,"DOCUMENT_ACCESSED","APPLICATION_DOCUMENT",doc.getId(),applicationId,null,"SUCCESS","version="+doc.getVersionNumber());return doc;
+    }
+    public byte[] content(UUID applicationId,UUID documentId,AccountPrincipal actor){ApplicationDocument doc=documentRepository.findByIdAndApplicationId(documentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",documentId));byte[] bytes;try{bytes=storage.load(doc);}catch(RuntimeException ex){audit.record(actor,"DOCUMENT_ACCESSED","APPLICATION_DOCUMENT",doc.getId(),applicationId,null,"FAILURE","version="+doc.getVersionNumber()+"; storage unavailable");throw new StorageUnavailableException("Document storage is temporarily unavailable");}audit.record(actor,"DOCUMENT_ACCESSED","APPLICATION_DOCUMENT",doc.getId(),applicationId,null,"SUCCESS","version="+doc.getVersionNumber());return bytes;}
+    @Transactional(readOnly=true) public ApplicationDocument metadata(UUID applicationId,UUID documentId){return documentRepository.findByIdAndApplicationId(documentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",documentId));}
+    public List<DocumentReviewRecord> reviewHistory(UUID applicationId,UUID documentId){
+        ApplicationDocument doc=documentRepository.findByIdAndApplicationId(documentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",documentId));
+        return reviewHistory.findByDocumentIdOrderByRecordedAtDesc(doc.getDocumentGroupId());
+    }
+    public ApplicationDocumentResponse review(UUID applicationId,UUID documentId,DocumentReviewStatus status,String reason,AccountPrincipal actor){
+        ApplicationDocument doc=documentRepository.findByIdAndApplicationId(documentId,applicationId).orElseThrow(()->new NotFoundException("ApplicationDocument",documentId));
+        if(!doc.isCurrentVersion())throw new ConflictException("Superseded document versions cannot be reviewed");
+        if(status==null||status==DocumentReviewStatus.UPLOADED||status==DocumentReviewStatus.SUPERSEDED)throw new BusinessException("Choose a valid review status");
+        if(reason==null||reason.isBlank())throw new BusinessException("A review reason is required");
+        boolean allowed=switch(doc.getReviewStatus()){
+            case UPLOADED -> status==DocumentReviewStatus.UNDER_REVIEW;
+            case UNDER_REVIEW -> status==DocumentReviewStatus.VERIFIED||status==DocumentReviewStatus.REJECTED||status==DocumentReviewStatus.ADDITIONAL_INFORMATION_REQUIRED;
+            case REJECTED,ADDITIONAL_INFORMATION_REQUIRED -> status==DocumentReviewStatus.UNDER_REVIEW;
+            case VERIFIED,SUPERSEDED -> false;
+        };
+        if(!allowed)throw new ConflictException("Document review must follow the upload, review, decision, and clarification sequence");
+        doc.setReviewStatus(status);doc.setReviewedBy(actor.officerId());doc.setReviewedAt(java.time.LocalDateTime.now());doc.setRejectionReason(status==DocumentReviewStatus.REJECTED?reason.trim():null);doc=documentRepository.save(doc);
+        reviewHistory.save(DocumentReviewRecord.builder().documentId(doc.getDocumentGroupId()).applicationId(applicationId).documentVersion(doc.getVersionNumber()).actorId(actor.officerId()).actorRole(actor.role().name()).status(status).reason(reason.trim()).build());
+        audit.record(actor,"DOCUMENT_"+status.name(),"APPLICATION_DOCUMENT",doc.getId(),applicationId,reason,"SUCCESS","version="+doc.getVersionNumber());return ApplicationDocumentResponse.from(doc);
+    }
+    private String sha256(byte[] data){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));}catch(NoSuchAlgorithmException e){throw new IllegalStateException("SHA-256 is unavailable",e);}}
 }

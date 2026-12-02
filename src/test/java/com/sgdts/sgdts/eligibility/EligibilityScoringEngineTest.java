@@ -56,6 +56,27 @@ class EligibilityScoringEngineTest {
     }
 
     @Test
+    @DisplayName("Numeric eligibility thresholds pass at the boundary and fail immediately outside it")
+    void numericCriteriaBoundaryValues() {
+        List<EligibilityCriterion> criteria = List.of(
+                EligibilityCriterion.builder().criterionId("minimum_land").type(CriterionType.NUMERIC_MIN)
+                        .expectedValue("0.50").weight(new BigDecimal("50")).mandatory(true).build(),
+                EligibilityCriterion.builder().criterionId("maximum_income").type(CriterionType.NUMERIC_MAX)
+                        .expectedValue("250000.00").weight(new BigDecimal("50")).mandatory(true).build());
+
+        AssessmentResult atInclusiveBoundaries = scoringEngine.evaluate(criteria,
+                Map.of("minimum_land", "0.50", "maximum_income", "250000.00"), 1);
+        AssessmentResult belowMinimum = scoringEngine.evaluate(criteria,
+                Map.of("minimum_land", "0.49", "maximum_income", "250000.00"), 1);
+        AssessmentResult aboveMaximum = scoringEngine.evaluate(criteria,
+                Map.of("minimum_land", "0.50", "maximum_income", "250000.01"), 1);
+
+        assertThat(atInclusiveBoundaries.outcome()).isEqualTo(EligibilityOutcome.ELIGIBLE);
+        assertThat(belowMinimum.outcome()).isEqualTo(EligibilityOutcome.INELIGIBLE);
+        assertThat(aboveMaximum.outcome()).isEqualTo(EligibilityOutcome.INELIGIBLE);
+    }
+
+    @Test
     @DisplayName("Mandatory condition failure marks outcome INELIGIBLE even with high score")
     void testMandatoryConditionFailure() {
         List<EligibilityCriterion> criteria = List.of(

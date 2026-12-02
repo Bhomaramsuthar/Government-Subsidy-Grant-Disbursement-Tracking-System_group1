@@ -15,5 +15,11 @@ public class PaymentBatch {
     @Column(nullable=false, precision=19, scale=2) private BigDecimal totalAmount;
     @Column(nullable=false) private LocalDateTime createdAt;
     private LocalDateTime processedAt;
+    private String createdBy;
+    private Integer transactionCount;
+    private int successfulTransactions;
+    private int failedTransactions;
+    @Column(precision=19, scale=2) private BigDecimal successfulAmount;
+    @Column(precision=19, scale=2) private BigDecimal failedAmount;
     @PrePersist void create(){ if(createdAt==null) createdAt=LocalDateTime.now(); }
 }

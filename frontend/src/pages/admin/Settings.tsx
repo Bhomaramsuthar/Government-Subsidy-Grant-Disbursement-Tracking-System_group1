@@ -20,6 +20,8 @@ export const Settings: React.FC = () => {
   const [enforceSeparationOfDuties, setEnforceSeparationOfDuties] = useState(true)
   const [isPinging, setIsPinging] = useState(false)
   const [pingResult, setPingResult] = useState<string | null>(null)
+  const [accountForm,setAccountForm]=useState({email:'',password:'',role:'FIELD_VERIFICATION_OFFICER',officerId:'',beneficiaryId:''})
+  const [accountBusy,setAccountBusy]=useState(false)
 
   const handleTestConnection = async () => {
     try {
@@ -40,6 +42,8 @@ export const Settings: React.FC = () => {
   const handleSaveSettings = () => {
     success('System governance parameters updated', 'Settings Saved')
   }
+
+  const createAccount=async()=>{try{setAccountBusy(true);await apiClient.post('/api/v1/admin/accounts',{email:accountForm.email,password:accountForm.password,role:accountForm.role,officerId:accountForm.officerId||null,beneficiaryId:accountForm.beneficiaryId||null});success('User account provisioned. Create the officer profile next if this is an officer.','Account created');setAccountForm({email:'',password:'',role:'FIELD_VERIFICATION_OFFICER',officerId:'',beneficiaryId:''})}catch(e){error(e instanceof Error?e.message:'Could not create account','Account provisioning failed')}finally{setAccountBusy(false)}}
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -101,6 +105,10 @@ export const Settings: React.FC = () => {
             )}
           </div>
         </CardContent>
+      </Card>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Provision staff and beneficiary accounts</CardTitle><CardDescription>Officer profiles are linked to these accounts by officer ID. Assign only the role the staff member is authorized to hold.</CardDescription></CardHeader>
+        <CardContent className="space-y-3"><div className="grid gap-3 md:grid-cols-2"><Input label="Official email" type="email" value={accountForm.email} onChange={e=>setAccountForm(p=>({...p,email:e.target.value}))}/><Input label="Initial password (12+ characters)" type="password" value={accountForm.password} onChange={e=>setAccountForm(p=>({...p,password:e.target.value}))}/><label className="text-xs font-semibold">Account role<select className="mt-1 block h-10 w-full rounded border border-slate-300 bg-white px-3 text-sm" value={accountForm.role} onChange={e=>setAccountForm(p=>({...p,role:e.target.value}))}>{['FIELD_OFFICER','FIELD_VERIFICATION_OFFICER','DISTRICT_OFFICER','SANCTIONING_OFFICER','FINANCE_OFFICER','BENEFICIARY','AUDITOR'].map(x=><option key={x}>{x}</option>)}</select></label><Input label="Officer ID (for staff account)" value={accountForm.officerId} onChange={e=>setAccountForm(p=>({...p,officerId:e.target.value}))} helperText="Required for every officer role"/><Input label="Beneficiary ID (for beneficiary account)" value={accountForm.beneficiaryId} onChange={e=>setAccountForm(p=>({...p,beneficiaryId:e.target.value}))}/></div><Button disabled={accountBusy||!accountForm.email||accountForm.password.length<12} onClick={()=>void createAccount()}>{accountBusy?'Creating account…':'Create account'}</Button></CardContent>
       </Card>
 
       {/* Verification SLA & Governance Rules */}

@@ -28,7 +28,16 @@ public class ComplianceRequirement {
     @Column(nullable = false)
     private UUID applicationId;
 
+    private UUID schemeId;
+    private UUID beneficiaryId;
+    private UUID templateId;
+    private int schemeConfigVersion;
+    @Column(length=180) private String title;
+    @Column(length=500) private String submissionInstructions;
+    @Column(columnDefinition="TEXT") private String requiredDocumentTypes;
+
     private UUID stageId;
+    @Column(length=120) private String stageName;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -57,6 +66,7 @@ public class ComplianceRequirement {
     private String remarks;
 
     private String submittedBy;
+    private UUID evidenceDocumentId;
 
     private String verifiedBy;
 

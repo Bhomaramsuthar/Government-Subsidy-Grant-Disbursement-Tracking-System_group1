@@ -26,6 +26,8 @@ public class VerificationTask {
     @Column(nullable = false)
     private UUID workflowId;
 
+    @Column(nullable=false) private boolean historicalOrderReview;
+
     @Column(nullable = false)
     private UUID applicationId;
 

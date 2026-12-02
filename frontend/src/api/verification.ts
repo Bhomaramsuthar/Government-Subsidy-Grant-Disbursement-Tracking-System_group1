@@ -7,6 +7,7 @@ import type {
   RecordDecisionRequest,
 } from '@/types/verification'
 import { DEMO_TASKS, DEMO_WORKFLOWS } from '@/lib/demoData'
+import { officerWorkspaceApi } from './officerWorkspace'
 
 function isDemoMode(): boolean {
   const saved = localStorage.getItem('sgdts_demo_data_mode')
@@ -63,11 +64,21 @@ export const verificationApi = {
     return res.data.data
   },
 
-  getPendingTasks: async (officerId: string, page = 0, size = 20): Promise<PagedResponse<TaskResponse>> => {
+  getPendingTasks: async (officerId: string, page = 0, size = 20, filters: Record<string,string|undefined> = {}): Promise<PagedResponse<TaskResponse>> => {
     if (isDemoMode()) {
-      const filtered = localTasks.filter(
-        (t) => (!t.assignedOfficerId || t.assignedOfficerId === officerId) && ['PENDING', 'ESCALATED'].includes(t.status)
-      )
+      const filtered = localTasks.filter((t) => {
+        if (t.assignedOfficerId && t.assignedOfficerId !== officerId) return false
+        if (filters.status ? t.status !== filters.status : !['PENDING','ESCALATED'].includes(t.status)) return false
+        if (filters.applicationRef && !`${t.applicationReference||t.applicationId}`.toLowerCase().includes(filters.applicationRef.toLowerCase())) return false
+        if (filters.beneficiaryName && !(t.beneficiaryName||'').toLowerCase().includes(filters.beneficiaryName.toLowerCase())) return false
+        if (filters.schemeName && !(t.schemeName||'').toLowerCase().includes(filters.schemeName.toLowerCase())) return false
+        if (filters.location && !(t.district||'').toLowerCase().includes(filters.location.toLowerCase())) return false
+        if (filters.priority && (filters.priority==='ESCALATED' ? t.status!=='ESCALATED' : filters.priority==='OVERDUE' ? !(t.dueAt&&new Date(t.dueAt)<new Date()) : t.status!=='PENDING')) return false
+        if (filters.fromDate && t.createdAt < filters.fromDate) return false
+        if (filters.toDate && t.createdAt > filters.toDate) return false
+        if (filters.dueBefore && t.dueAt > filters.dueBefore) return false
+        return true
+      })
       return {
         content: filtered.slice(page * size, (page + 1) * size),
         page,
@@ -77,11 +88,8 @@ export const verificationApi = {
       }
     }
 
-    const res = await apiClient.get<ApiResponse<PagedResponse<TaskResponse>>>(
-      '/api/v1/verification/tasks',
-      { params: { officerId, page, size } }
-    )
-    return res.data.data
+    const pageData=await officerWorkspaceApi.queue({page,size,...filters})
+    return {...pageData,content:pageData.content.map(t=>({id:t.taskId,workflowId:'',applicationId:t.applicationId,stage:t.stage,status:t.status,assignedOfficerId:undefined,assignedAt:t.assignedAt,dueAt:t.dueAt||'',completedAt:undefined,decision:undefined,comments:undefined,escalationLevel:t.status==='ESCALATED'?'LEVEL_1':'NONE',escalationHistory:[],createdAt:t.submittedAt||new Date().toISOString(),applicationReference:t.applicationReference,beneficiaryName:t.beneficiaryName,schemeName:t.schemeName,district:t.district,priority:t.priority,requestedAmount:t.requestedAmount,eligibilityScore:t.eligibilityScore,submittedAt:t.submittedAt}))}
   },
 
   getHistory: async (officerId: string, page = 0, size = 100): Promise<PagedResponse<TaskResponse>> => {
@@ -117,7 +125,7 @@ export const verificationApi = {
     return res.data.data
   },
 
-  reassignTask: async (taskId: string, officerId: string): Promise<TaskResponse> => {
+  reassignTask: async (taskId: string, officerId: string, reason = 'Work reassigned by administrator after workload review'): Promise<TaskResponse> => {
     if (isDemoMode()) {
       const idx = localTasks.findIndex((t) => t.id === taskId)
       if (idx !== -1) {
@@ -134,7 +142,7 @@ export const verificationApi = {
     const res = await apiClient.post<ApiResponse<TaskResponse>>(
       `/api/v1/verification/tasks/${taskId}/reassign`,
       null,
-      { params: { officerId } }
+      { params: { officerId, reason } }
     )
     return res.data.data
   },

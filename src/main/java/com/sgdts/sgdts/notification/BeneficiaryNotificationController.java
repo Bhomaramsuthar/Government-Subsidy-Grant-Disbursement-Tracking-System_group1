@@ -1,8 +1,9 @@
 package com.sgdts.sgdts.notification;
-import com.sgdts.sgdts.common.ApiResponse;import lombok.RequiredArgsConstructor;import org.springframework.http.ResponseEntity;import org.springframework.web.bind.annotation.*;import java.util.List;import java.util.UUID;
+import com.sgdts.sgdts.common.ApiResponse;import com.sgdts.sgdts.security.*;import lombok.RequiredArgsConstructor;import org.springframework.http.ResponseEntity;import org.springframework.security.access.AccessDeniedException;import org.springframework.security.core.annotation.AuthenticationPrincipal;import org.springframework.web.bind.annotation.*;import java.util.List;import java.util.UUID;
 @RestController @RequestMapping("/api/v1/notifications") @RequiredArgsConstructor
 public class BeneficiaryNotificationController {
  private final BeneficiaryNotificationService service;
- @GetMapping public ResponseEntity<ApiResponse<List<BeneficiaryNotification>>> list(@RequestParam(required=false) UUID applicationId){return ResponseEntity.ok(ApiResponse.success(service.list(applicationId)));}
- @GetMapping("/{id}") public ResponseEntity<ApiResponse<BeneficiaryNotification>> get(@PathVariable UUID id){return ResponseEntity.ok(ApiResponse.success(service.get(id)));}
+ @GetMapping public ResponseEntity<ApiResponse<List<BeneficiaryNotification>>> list(@RequestParam(required=false) UUID applicationId,@AuthenticationPrincipal AccountPrincipal actor){requireBeneficiary(actor);if(applicationId!=null){service.list(applicationId).forEach(n->{if(!n.getBeneficiaryId().equals(actor.beneficiaryId()))throw new AccessDeniedException("Notification belongs to another beneficiary");});return ResponseEntity.ok(ApiResponse.success(service.list(applicationId)));}return ResponseEntity.ok(ApiResponse.success(service.listForBeneficiary(actor.beneficiaryId())));}
+ @GetMapping("/{id}") public ResponseEntity<ApiResponse<BeneficiaryNotification>> get(@PathVariable UUID id,@AuthenticationPrincipal AccountPrincipal actor){requireBeneficiary(actor);BeneficiaryNotification n=service.get(id);if(!n.getBeneficiaryId().equals(actor.beneficiaryId()))throw new AccessDeniedException("Notification belongs to another beneficiary");return ResponseEntity.ok(ApiResponse.success(n));}
+ private void requireBeneficiary(AccountPrincipal actor){if(actor==null||actor.role()!=SgdtsRole.BENEFICIARY||actor.beneficiaryId()==null)throw new AccessDeniedException("Only a beneficiary can access beneficiary notifications");}
 }

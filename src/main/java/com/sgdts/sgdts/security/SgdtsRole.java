@@ -1,0 +1,12 @@
+package com.sgdts.sgdts.security;
+
+public enum SgdtsRole {
+    ADMINISTRATOR,
+    FIELD_OFFICER,
+    FIELD_VERIFICATION_OFFICER,
+    DISTRICT_OFFICER,
+    SANCTIONING_OFFICER,
+    FINANCE_OFFICER,
+    BENEFICIARY,
+    AUDITOR
+}

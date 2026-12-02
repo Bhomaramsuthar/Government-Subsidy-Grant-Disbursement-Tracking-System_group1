@@ -1,7 +1,8 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { verificationApi } from '@/api/verification'
+import { officerWorkspaceApi } from '@/api/officerWorkspace'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -20,14 +21,26 @@ import {
 } from 'lucide-react'
 
 export const OfficerDashboard: React.FC = () => {
-  const { officerId } = useAuth()
-  const assignment = officerId.includes('FIELD') ? 'Field Verification Officer'
+  const queryClient=useQueryClient()
+  const { officerId, sessionUser, isDemoDataMode } = useAuth()
+  const role=sessionUser?.role
+  const assignment = role==='FIELD_OFFICER' ? 'Field Officer / Coordinator'
+    : role==='FIELD_VERIFICATION_OFFICER' ? 'Field Verification Officer'
+    : role==='DISTRICT_OFFICER' ? 'District Officer'
+    : role==='SANCTIONING_OFFICER' ? 'Sanctioning Authority'
+    : role==='FINANCE_OFFICER' ? 'Finance Officer'
+    : officerId.includes('FIELD') ? 'Field Verification Officer'
     : officerId.includes('BLOCK') ? 'Block Programme Officer'
     : officerId.includes('DISTRICT') ? 'District Nodal Officer'
     : officerId.includes('STATE') ? 'State Review Officer'
     : officerId.includes('FINANCE') ? 'Finance Sanction Officer'
     : 'Verification Officer'
-  const responsibility = officerId.includes('FIELD') ? 'Conduct field visits, record verification findings, and return evidence with clear remarks.'
+  const responsibility = role==='FIELD_OFFICER' ? 'Coordinate assigned district cases, route field work to authorized verification officers, and monitor deadlines.'
+    : role==='FIELD_VERIFICATION_OFFICER' ? 'Review assigned beneficiary evidence, record field visits and checklist findings, then submit a traceable report.'
+    : role==='DISTRICT_OFFICER' ? 'Review field verification reports within your assigned queue and record a reasoned recommendation.'
+    : role==='SANCTIONING_OFFICER' ? 'Review district recommendations and record sanction authority decisions.'
+    : role==='FINANCE_OFFICER' ? 'Review authorized finance stage records and control downstream disbursement processing.'
+    : officerId.includes('FIELD') ? 'Conduct field visits, record verification findings, and return evidence with clear remarks.'
     : officerId.includes('BLOCK') ? 'Review block-level records, confirm local eligibility conditions, and route complete cases onward.'
     : officerId.includes('DISTRICT') ? 'Review district verification outcomes, resolve exceptions, and record the district determination.'
     : officerId.includes('STATE') ? 'Review escalated cases, apply scheme policy consistently, and record state-level decisions.'
@@ -38,6 +51,8 @@ export const OfficerDashboard: React.FC = () => {
     queryKey: ['officer-dashboard-tasks', officerId],
     queryFn: () => verificationApi.getPendingTasks(officerId, 0, 10), refetchInterval: 30000,
   })
+  const metricsQuery=useQuery({queryKey:['officer-dashboard-metrics',officerId,role],queryFn:officerWorkspaceApi.dashboard,enabled:!isDemoDataMode,refetchInterval:30000})
+  const inboxQuery=useQuery({queryKey:['officer-notifications'],queryFn:officerWorkspaceApi.inbox,enabled:!isDemoDataMode,refetchInterval:30000})
 
   const tasks = data?.content || []
   const totalPending = data?.totalElements || tasks.length
@@ -86,7 +101,7 @@ export const OfficerDashboard: React.FC = () => {
                 Pending My Review
               </p>
               <div className="text-2xl font-bold text-amber-600 mt-1">
-                {totalPending}
+                {metricsQuery.data?.pendingTasks ?? totalPending}
               </div>
               <p className="text-xs text-slate-500 mt-1">Awaiting determination</p>
             </div>
@@ -100,12 +115,12 @@ export const OfficerDashboard: React.FC = () => {
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                SLA Compliance Target
+                {isDemoDataMode?'SLA Standard':'Overdue assigned tasks'}
               </p>
               <div className="text-2xl font-bold text-emerald-600 mt-1">
-                72 Hours
+                {isDemoDataMode?'72 Hours':metricsQuery.data?.overdueTasks ?? '—'}
               </div>
-              <p className="text-xs text-emerald-700 font-medium mt-1">Automatic escalation policy</p>
+              <p className="text-xs text-slate-500 font-medium mt-1">{isDemoDataMode?'Automatic escalation policy':'Past due deadlines'}</p>
             </div>
             <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
               <ShieldCheck className="h-6 w-6" />
@@ -117,12 +132,12 @@ export const OfficerDashboard: React.FC = () => {
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Separation of Duties
+                {isDemoDataMode?'Separation of Duties':'Completed work'}
               </p>
               <div className="text-sm font-bold text-slate-900 mt-1">
-                Enforced by Rule Engine
+                {isDemoDataMode?'Enforced by Rule Engine':metricsQuery.data?.completedTasks ?? '—'}
               </div>
-              <p className="text-xs text-slate-500 mt-1">Multi-officer verification</p>
+              <p className="text-xs text-slate-500 mt-1">{isDemoDataMode?'Multi-officer verification':`Mean turnaround ${metricsQuery.data?.averageTurnaroundHours?.toFixed(1) ?? '—'} hours`}</p>
             </div>
             <div className="h-12 w-12 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
               <UserCheck className="h-6 w-6" />
@@ -171,7 +186,7 @@ export const OfficerDashboard: React.FC = () => {
                         {task.id.substring(0, 8)}...
                       </td>
                       <td className="px-6 py-4 font-mono font-medium text-blue-600">
-                        {task.applicationId.substring(0, 8)}...
+                        {task.applicationReference || `${task.applicationId.substring(0, 8)}...`}{task.beneficiaryName&&<span className="block text-xs font-normal text-slate-600">{task.beneficiaryName} · {task.schemeName}</span>}
                       </td>
                       <td className="px-6 py-4 font-semibold text-slate-800">
                         {task.stage.replace(/_/g, ' ')}
@@ -197,6 +212,7 @@ export const OfficerDashboard: React.FC = () => {
           </div>
         </CardContent>
       </Card>
+      {!isDemoDataMode&&<Card><CardHeader><CardTitle>Officer notifications</CardTitle><CardDescription>Assignment, report, follow-up and review events linked to your authenticated officer profile.</CardDescription></CardHeader><CardContent className="divide-y p-0">{inboxQuery.data?.content.length?inboxQuery.data.content.map(n=><div key={n.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"><div><Link to={`/officer/tasks/${n.taskId}`} className="text-sm font-semibold text-blue-700 hover:underline">{n.eventType.replace(/_/g,' ')}</Link><p className="mt-1 text-xs text-slate-600">{n.message}</p><p className="mt-1 text-[11px] text-slate-400">{new Date(n.createdAt).toLocaleString()}</p></div>{!n.read&&<button className="text-xs font-semibold text-slate-600 underline" onClick={async()=>{await officerWorkspaceApi.markRead(n.id);await queryClient.invalidateQueries({queryKey:['officer-notifications']})}}>Mark read</button>}</div>):<p className="p-5 text-sm text-slate-500">No notifications for this officer account.</p>}</CardContent></Card>}
     </div>
   )
 }

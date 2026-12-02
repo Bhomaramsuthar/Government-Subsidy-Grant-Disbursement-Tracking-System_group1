@@ -15,6 +15,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import com.sgdts.sgdts.security.AccountPrincipal;
+import com.sgdts.sgdts.security.ApplicationAccessService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 @RestController
 @RequestMapping("/api/v1/beneficiaries")
@@ -22,23 +26,30 @@ import java.util.UUID;
 public class BeneficiaryController {
 
     private final BeneficiaryService beneficiaryService;
+    @Autowired private ApplicationAccessService access;
 
     @PostMapping
     public ResponseEntity<ApiResponse<BeneficiaryResponse>> register(
-            @Valid @RequestBody RegisterBeneficiaryRequest request) {
+            @Valid @RequestBody RegisterBeneficiaryRequest request,
+            @AuthenticationPrincipal AccountPrincipal principal) {
+        access.requireAdmin(principal);
         BeneficiaryResponse response = beneficiaryService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Beneficiary registered successfully", response));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<BeneficiaryResponse>> getById(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<BeneficiaryResponse>> getById(@PathVariable UUID id,
+            @AuthenticationPrincipal AccountPrincipal principal) {
+        access.requireBeneficiaryRead(id,principal);
         BeneficiaryResponse response = beneficiaryService.findById(id);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
     @GetMapping("/{id}/exists")
-    public ResponseEntity<ApiResponse<Boolean>> checkExists(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<Boolean>> checkExists(@PathVariable UUID id,
+            @AuthenticationPrincipal AccountPrincipal principal) {
+        access.requireBeneficiaryRead(id,principal);
         boolean exists = beneficiaryService.existsById(id);
         return ResponseEntity.ok(ApiResponse.success(exists));
     }
@@ -46,7 +57,9 @@ public class BeneficiaryController {
     @GetMapping
     public ResponseEntity<ApiResponse<PagedResponse<BeneficiaryResponse>>> listAll(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal AccountPrincipal principal) {
+        access.requireAdmin(principal);
         Pageable pageable = PageRequest.of(page, size);
         Page<BeneficiaryResponse> result = beneficiaryService.listAll(pageable);
         PagedResponse<BeneficiaryResponse> pagedResponse = PagedResponse.of(
@@ -58,7 +71,9 @@ public class BeneficiaryController {
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<BeneficiaryResponse>> update(
             @PathVariable UUID id,
-            @Valid @RequestBody UpdateBeneficiaryRequest request) {
+            @Valid @RequestBody UpdateBeneficiaryRequest request,
+            @AuthenticationPrincipal AccountPrincipal principal) {
+        access.requireBeneficiaryOwner(id,principal);
         BeneficiaryResponse response = beneficiaryService.update(id, request);
         return ResponseEntity.ok(ApiResponse.success("Beneficiary updated successfully", response));
     }

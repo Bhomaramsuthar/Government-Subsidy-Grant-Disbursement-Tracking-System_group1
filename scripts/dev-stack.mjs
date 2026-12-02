@@ -1,14 +1,35 @@
 import { spawn } from 'node:child_process'
-import { watch } from 'node:fs'
+import { watch, readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const frontend = resolve(root, 'frontend')
 const isWindows = process.platform === 'win32'
+const env = { ...process.env }
+
+// Spring Boot does not read .env files by itself. Load the ignored project-root
+// .env here so the one-command launcher uses the same Supabase/local DB config.
+const envFile = resolve(root, '.env')
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/)
+    if (!match || match[1].startsWith('#') || env[match[1]]) continue
+    env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2')
+  }
+}
+
 function run(command, args, cwd) {
-  const child = spawn(command, args, { cwd, stdio: 'inherit', shell: isWindows })
+  const child = spawn(command, args, { cwd, stdio: 'inherit', shell: isWindows, env })
   child.on('error', error => console.error(`[dev-stack] Could not start ${command}:`, error.message))
+  child.on('exit', code => {
+    if (code !== null && code !== 0) console.error(`[dev-stack] ${command} exited with code ${code}. See the preceding startup error.`)
+  })
   return child
+}
+
+if (!env.DB_URL && !env.DB_USERNAME && !env.DB_PASSWORD) {
+  console.warn('[dev-stack] No database environment variables found. Spring will use localhost:5432/sgdts; if PostgreSQL is not running there, backend mode will stay offline.')
+  console.warn('[dev-stack] Configure DB_URL, DB_USERNAME, and DB_PASSWORD in a project-root .env file (copy .env.example and replace its placeholders).')
 }
 
 const backend = run(isWindows ? 'mvnw.cmd' : './mvnw', ['spring-boot:run'], root)
@@ -27,7 +48,7 @@ function scheduleCompile(changedPath) {
       compileAgain = false
       console.log(`[dev-stack] Backend source changed (${changedPath}); compiling for DevTools restart…`)
       const command = isWindows ? 'mvnw.cmd' : './mvnw'
-      const compile = spawn(command, ['-q', '-DskipTests', 'compile'], { cwd: root, stdio: 'inherit', shell: isWindows })
+      const compile = spawn(command, ['-q', '-DskipTests', 'compile'], { cwd: root, stdio: 'inherit', shell: isWindows, env })
       await new Promise(resolveExit => compile.on('exit', code => {
         if (code !== 0) console.error(`[dev-stack] Compile failed (exit ${code}); fix the reported error and save again.`)
         else console.log('[dev-stack] Compile complete; Spring DevTools will restart the backend.')

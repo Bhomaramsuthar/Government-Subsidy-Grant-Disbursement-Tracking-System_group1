@@ -65,6 +65,9 @@ class FundUtilizationServiceTest {
                 .recordedBy("OFFICER_01")
                 .build();
 
+        when(utilizationRepository.lockAllocation(stageId)).thenReturn(java.util.Optional.of(FundUtilization.builder()
+                .applicationId(applicationId).amountDisbursed(new BigDecimal("50000.00")).build()));
+        when(utilizationRepository.utilizedByStage(stageId)).thenReturn(BigDecimal.ZERO);
         FundUtilizationResponse resp = utilizationService.recordUtilization(req);
 
         assertThat(resp).isNotNull();

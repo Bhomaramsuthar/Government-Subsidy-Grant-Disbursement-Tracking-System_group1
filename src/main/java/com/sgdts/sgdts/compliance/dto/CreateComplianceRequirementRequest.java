@@ -35,4 +35,8 @@ public class CreateComplianceRequirementRequest {
     private Boolean mandatory = true;
 
     private String remarks;
+    private String title;
+    private String submissionInstructions;
+    private String requiredDocumentTypes;
+    private String stageName;
 }

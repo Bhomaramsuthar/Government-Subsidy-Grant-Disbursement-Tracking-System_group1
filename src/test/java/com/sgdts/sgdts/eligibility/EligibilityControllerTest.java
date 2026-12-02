@@ -27,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(addFilters = false)
 @Import(GlobalExceptionHandler.class)
 class EligibilityControllerTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean private com.sgdts.sgdts.security.ApplicationAccessService access;
 
     @Autowired
     private MockMvc mockMvc;

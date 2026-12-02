@@ -24,6 +24,10 @@ export type EscalationLevel =
   | 'LEVEL_3'
 
 export interface TaskResponse {
+  historicalOrderReview?: boolean
+  requestedAmount?: number
+  eligibilityScore?: number
+  submittedAt?: string
   id: string
   workflowId: string
   applicationId: string
@@ -39,6 +43,11 @@ export interface TaskResponse {
   escalationLevel: EscalationLevel
   escalationHistory: string[]
   createdAt: string
+  applicationReference?: string
+  beneficiaryName?: string
+  schemeName?: string
+  district?: string
+  priority?: string
 }
 
 export interface WorkflowResponse {

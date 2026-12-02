@@ -139,7 +139,7 @@ class VerificationServiceTest {
         WorkflowResponse res = verificationService.createWorkflow(appId);
 
         assertThat(res).isNotNull();
-        assertThat(res.getStages()).containsExactly("INITIAL_REVIEW", "SENIOR_APPROVAL");
+        assertThat(res.getStages()).containsExactly("INITIAL_REVIEW", "SENIOR_APPROVAL", "FINANCE_REVIEW");
         assertThat(res.getTasks()).hasSize(1);
         assertThat(res.getTasks().get(0).getStage()).isEqualTo(VerificationStage.INITIAL_REVIEW);
 
@@ -195,47 +195,21 @@ class VerificationServiceTest {
     }
 
     @Test
-    @DisplayName("Approve final stage completes workflow and transitions application to APPROVED")
-    void testApproveFinalStageCompletesWorkflow() {
-        sampleWorkflow.setCurrentStageIndex(1); // at last stage (SENIOR_APPROVAL)
+    @DisplayName("A generic verification decision cannot issue a sanction")
+    void genericApprovalCannotIssueSanction() {
         sampleTask.setStage(VerificationStage.SENIOR_APPROVAL);
-        sampleTask.setAssignedOfficerId("OFFICER_002");
-
-        // Previous task approved by OFFICER_001
-        VerificationTask prevTask = VerificationTask.builder()
-                .id(UUID.randomUUID())
-                .stage(VerificationStage.INITIAL_REVIEW)
-                .status(TaskStatus.COMPLETED)
-                .decision(Decision.APPROVE)
-                .assignedOfficerId("OFFICER_001")
-                .build();
-
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(sampleTask));
-        when(workflowRepository.findById(workflowId)).thenReturn(Optional.of(sampleWorkflow));
-        when(taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflowId)).thenReturn(List.of(prevTask, sampleTask));
-        when(taskRepository.save(any(VerificationTask.class))).thenAnswer(i -> i.getArgument(0));
-        when(workflowRepository.save(any(VerificationWorkflow.class))).thenAnswer(i -> i.getArgument(0));
-
-        RecordDecisionRequest req = new RecordDecisionRequest();
-        req.setDecision(Decision.APPROVE);
-        req.setActorId("OFFICER_002");
-        req.setComments("Senior final approval granted");
-
-        TaskResponse res = verificationService.recordDecision(taskId, req);
-
-        assertThat(res.getStatus()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(sampleWorkflow.getStatus()).isEqualTo(TaskStatus.COMPLETED);
-        assertThat(sampleWorkflow.getFinalDecision()).isEqualTo(Decision.APPROVE);
-
-        verify(applicationService).updateVerificationState(appId, null, ApplicationStatus.APPROVED);
+        assertThatThrownBy(() -> verificationService.recordDecision(taskId,new RecordDecisionRequest()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(workflowRepository);
     }
 
     @Test
     @DisplayName("Separation of duties: same officer cannot approve subsequent stage in the same workflow")
     void testSeparationOfDutiesViolationThrows() {
         sampleWorkflow.setCurrentStageIndex(1);
-        sampleTask.setStage(VerificationStage.SENIOR_APPROVAL);
-        sampleTask.setAssignedOfficerId(null); // unassigned
+        sampleTask.setStage(VerificationStage.DISTRICT_REVIEW);
+        sampleTask.setAssignedOfficerId("OFFICER_001");
 
         // Previous task was approved by OFFICER_001
         VerificationTask prevTask = VerificationTask.builder()
@@ -256,12 +230,12 @@ class VerificationServiceTest {
         req.setActorId("OFFICER_001");
 
         assertThatThrownBy(() -> verificationService.recordDecision(taskId, req))
-                .isInstanceOf(BusinessException.class)
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
                 .hasMessageContaining("Separation of duties violation");
     }
 
     @Test
-    @DisplayName("Unauthorized decision: actor does not match assigned officer throws BusinessException")
+    @DisplayName("Unauthorized decision: actor does not match assigned officer is forbidden")
     void testUnauthorizedDecisionThrows() {
         sampleTask.setAssignedOfficerId("OFFICER_001");
         when(taskRepository.findById(taskId)).thenReturn(Optional.of(sampleTask));
@@ -272,8 +246,8 @@ class VerificationServiceTest {
         req.setActorId("UNAUTHORIZED_OFFICER");
 
         assertThatThrownBy(() -> verificationService.recordDecision(taskId, req))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("Unauthorized decision");
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("not assigned to the authenticated officer");
     }
 
     @Test
@@ -375,12 +349,9 @@ class VerificationServiceTest {
     @DisplayName("Get pending tasks lists pending tasks for officer")
     void testGetPendingTasks() {
         PageRequest pageRequest = PageRequest.of(0, 10);
-        when(taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(List.of(TaskStatus.PENDING, TaskStatus.ESCALATED)))
-                .thenReturn(List.of());
         when(taskRepository.findByAssignedOfficerIdAndStatusIn("OFFICER_001",
                 List.of(TaskStatus.PENDING, TaskStatus.ESCALATED), pageRequest))
                 .thenReturn(new PageImpl<>(List.of(sampleTask)));
-        when(taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflowId)).thenReturn(List.of(sampleTask));
 
         Page<TaskResponse> page = verificationService.getPendingTasks("OFFICER_001", pageRequest);
 
@@ -389,7 +360,7 @@ class VerificationServiceTest {
     }
 
     @Test
-    @DisplayName("Finance queue transfers a pending checker task when the maker already approved an earlier stage")
+    @DisplayName("Finance queue does not silently change the assigned officer when a separation-of-duties issue exists")
     void financeMakerCannotApproveItsOwnEarlierStage() {
         PageRequest pageable = PageRequest.of(0, 10);
         VerificationTask makerDecision = VerificationTask.builder().id(UUID.randomUUID()).workflowId(workflowId)
@@ -399,17 +370,14 @@ class VerificationServiceTest {
                 .applicationId(appId).stage(VerificationStage.FINANCE_REVIEW).status(TaskStatus.PENDING)
                 .assignedOfficerId("OFFICER-FINANCE").build();
         Page<VerificationTask> primaryQueue = new PageImpl<>(List.of(financeTask));
-        when(taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(List.of(TaskStatus.PENDING, TaskStatus.ESCALATED)))
-                .thenReturn(List.of());
         when(taskRepository.findByAssignedOfficerIdAndStatusIn("OFFICER-FINANCE", List.of(TaskStatus.PENDING, TaskStatus.ESCALATED), pageable))
-                .thenReturn(primaryQueue, Page.empty(pageable));
-        when(taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflowId)).thenReturn(List.of(makerDecision, financeTask));
+                .thenReturn(primaryQueue);
 
         Page<TaskResponse> result = verificationService.getPendingTasks("OFFICER-FINANCE", pageable);
 
-        assertThat(result.getTotalElements()).isZero();
-        assertThat(financeTask.getAssignedOfficerId()).isEqualTo("OFFICER-FINANCE-02");
-        verify(taskRepository).save(financeTask);
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(financeTask.getAssignedOfficerId()).isEqualTo("OFFICER-FINANCE");
+        verify(taskRepository, org.mockito.Mockito.never()).save(financeTask);
     }
 }
 

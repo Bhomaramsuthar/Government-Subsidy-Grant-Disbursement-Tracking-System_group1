@@ -21,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -43,6 +44,13 @@ public class VerificationService {
     private final RoutingService routingService;
     @Autowired(required = false)
     private BeneficiaryNotificationService beneficiaryNotificationService;
+    @Autowired(required = false) private OfficerProfileRepository officerProfiles;
+    @Autowired(required = false) private VerificationAuditRepository verificationAudits;
+    @Autowired(required = false) private OfficerNotificationRepository officerNotifications;
+    @Autowired(required = false) private SchemeVerificationRequirementRepository schemeRequirements;
+    @Autowired(required = false) private VerificationChecklistRepository verificationChecklists;
+    @Autowired(required = false) private VerificationReportRepository verificationReports;
+    @Autowired(required = false) private com.sgdts.sgdts.security.UserAccountRepository userAccounts;
 
     /**
      * Creates a verification workflow for an application that has passed
@@ -75,6 +83,8 @@ public class VerificationService {
                 assessment.getNormalizedScore(),
                 app.getRequestedAmount());
 
+        stages = sanctionRoute(stages);
+
         VerificationWorkflow workflow = VerificationWorkflow.builder()
                 .applicationId(applicationId)
                 .schemeId(app.getSchemeId())
@@ -96,6 +106,15 @@ public class VerificationService {
         return WorkflowResponse.from(savedWf, List.of(firstTask));
     }
 
+    static List<String> sanctionRoute(List<String> configured) {
+        var route = new java.util.ArrayList<>(configured);
+        route.removeIf(stage -> stage.equals("SENIOR_APPROVAL") || stage.equals("FINANCE_REVIEW"));
+        if (route.isEmpty()) route.add("INITIAL_REVIEW");
+        route.add("SENIOR_APPROVAL");
+        route.add("FINANCE_REVIEW");
+        return route;
+    }
+
     @Transactional(readOnly = true)
     public WorkflowResponse getWorkflow(UUID applicationId) {
         VerificationWorkflow wf = workflowRepository.findByApplicationId(applicationId)
@@ -104,34 +123,16 @@ public class VerificationService {
         return buildResponse(wf);
     }
 
-    public Page<TaskResponse> getPendingTasks(String officerId, Pageable pageable) {
-        List<VerificationTask> unassigned = taskRepository.findByAssignedOfficerIdIsNullAndStatusIn(
-                List.of(TaskStatus.PENDING, TaskStatus.ESCALATED));
-        if (unassigned != null) unassigned.forEach(task -> {
-            String routedOfficer = officerForStage(task.getStage());
-            if (routedOfficer != null) {
-                task.setAssignedOfficerId(routedOfficer);
-                task.setAssignedOfficerType(OfficerType.fromOfficerId(routedOfficer));
-                task.setAssignedAt(LocalDateTime.now());
-                taskRepository.save(task);
-            }
-        });
-        List<TaskStatus> queueStatuses = List.of(TaskStatus.PENDING, TaskStatus.ESCALATED);
-        Page<VerificationTask> current = taskRepository.findByAssignedOfficerIdAndStatusIn(officerId, queueStatuses, pageable);
-        for (VerificationTask task : current.getContent()) {
-            if (task.getStatus() != TaskStatus.PENDING || task.getAssignedOfficerId() == null) continue;
-            boolean sameOfficerApprovedEarlier = taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream()
-                    .anyMatch(previous -> !previous.getId().equals(task.getId())
-                            && previous.getStage() != task.getStage()
-                            && previous.getDecision() == Decision.APPROVE
-                            && task.getAssignedOfficerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
-            if (sameOfficerApprovedEarlier && task.getStage() == VerificationStage.FINANCE_REVIEW) {
-                task.setAssignedOfficerId("OFFICER-FINANCE-02");
-                task.setAssignedOfficerType(OfficerType.FINANCE_SANCTION);
-                task.setAssignedAt(LocalDateTime.now());
-                taskRepository.save(task);
-            }
+    public Page<TaskResponse> officerTasks(String officerId, com.sgdts.sgdts.security.SgdtsRole role, boolean active, Pageable pageable) {
+        if (role==com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER || role==com.sgdts.sgdts.security.SgdtsRole.SANCTIONING_OFFICER) {
+            var stage=role==com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER ? VerificationStage.FINANCE_REVIEW : VerificationStage.SENIOR_APPROVAL;
+            return taskRepository.findFinancialWorkspaceTasks(officerId,stage,active,pageable).map(TaskResponse::from);
         }
+        return active ? getPendingTasks(officerId,pageable) : getTaskHistory(officerId,pageable);
+    }
+
+    public Page<TaskResponse> getPendingTasks(String officerId, Pageable pageable) {
+        List<TaskStatus> queueStatuses = List.of(TaskStatus.PENDING, TaskStatus.ESCALATED);
         return taskRepository.findByAssignedOfficerIdAndStatusIn(officerId, queueStatuses, pageable).map(TaskResponse::from);
     }
 
@@ -147,6 +148,14 @@ public class VerificationService {
     public TaskResponse recordDecision(UUID taskId, RecordDecisionRequest request) {
         VerificationTask task = findTask(taskId);
 
+        if (task.getStage() == VerificationStage.SENIOR_APPROVAL || task.getStage() == VerificationStage.FINANCE_REVIEW) {
+            throw new AccessDeniedException("Use the assigned sanction or financial validation action for this stage");
+        }
+        return applyDecision(task, request);
+    }
+
+    TaskResponse applyDecision(VerificationTask task, RecordDecisionRequest request) {
+        UUID taskId = task.getId();
         if (task.isTerminal()) {
             throw new ConflictException("Task is already in a terminal state: " + task.getStatus());
         }
@@ -161,32 +170,32 @@ public class VerificationService {
 
         String actor = request.getActorId() != null ? request.getActorId().trim() : null;
 
-        // Verify authorization against assigned officer if assigned
-        if (actor != null && !actor.isBlank()) {
-            if (task.getAssignedOfficerId() != null && !task.getAssignedOfficerId().equalsIgnoreCase(actor)) {
-                throw new BusinessException("Unauthorized decision: actor " + actor
-                        + " does not match assigned officer " + task.getAssignedOfficerId());
-            }
+        // The controller supplies actor from the validated session principal.
+        // Never allow an unassigned or differently assigned task to be claimed
+        // by sending an officer ID in the decision body.
+        if (actor == null || actor.isBlank()) {
+            throw new AccessDeniedException("An authenticated officer identity is required");
+        }
+        if (task.getAssignedOfficerId() == null || !task.getAssignedOfficerId().equalsIgnoreCase(actor)) {
+            throw new AccessDeniedException("This verification task is not assigned to the authenticated officer");
+        }
+
+        {
 
             // Enforce separation of duties: cannot approve a subsequent stage if actor already approved an earlier stage
             if (request.getDecision() == Decision.APPROVE) {
                 List<VerificationTask> allTasks = taskRepository.findByWorkflowIdOrderByCreatedAtAsc(workflow.getId());
                 boolean alreadyApprovedEarlier = allTasks.stream()
-                        .filter(t -> !t.getId().equals(taskId))
+                        .filter(t -> t.getStage() != task.getStage() && !t.getId().equals(taskId))
                         .filter(t -> t.getDecision() == Decision.APPROVE)
                         .anyMatch(t -> actor.equalsIgnoreCase(t.getAssignedOfficerId()));
 
                 if (alreadyApprovedEarlier) {
-                    throw new BusinessException("Separation of duties violation: officer " + actor
+                    throw new AccessDeniedException("Separation of duties violation: officer " + actor
                             + " already approved an earlier stage for this application");
                 }
             }
 
-            if (task.getAssignedOfficerId() == null) {
-                task.setAssignedOfficerId(actor);
-                task.setAssignedOfficerType(OfficerType.fromOfficerId(actor));
-                task.setAssignedAt(LocalDateTime.now());
-            }
         }
 
         task.setDecision(request.getDecision());
@@ -221,6 +230,22 @@ public class VerificationService {
         return TaskResponse.from(task);
     }
 
+    public TaskResponse recordDecision(UUID taskId,RecordDecisionRequest request,com.sgdts.sgdts.security.AccountPrincipal principal) {
+        VerificationTask task=findTask(taskId);
+        com.sgdts.sgdts.security.SgdtsRole required=switch(task.getStage()) {
+            case INITIAL_REVIEW->com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER;
+            case FIELD_VERIFICATION->com.sgdts.sgdts.security.SgdtsRole.FIELD_VERIFICATION_OFFICER;
+            case DISTRICT_REVIEW->com.sgdts.sgdts.security.SgdtsRole.DISTRICT_OFFICER;
+            case SENIOR_APPROVAL->com.sgdts.sgdts.security.SgdtsRole.SANCTIONING_OFFICER;
+            case FINANCE_REVIEW->com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER;
+        };
+        if(principal==null||principal.role()!=required) throw new AccessDeniedException("This role cannot decide the current verification stage");
+        if(principal.officerId()==null||!principal.officerId().equalsIgnoreCase(request.getActorId())) throw new AccessDeniedException("Decision actor must be the authenticated officer");
+        TaskResponse response=recordDecision(taskId,request);
+        if(verificationAudits!=null) verificationAudits.save(VerificationAuditEvent.builder().taskId(taskId).applicationId(task.getApplicationId()).actorId(principal.officerId()).actorRole(principal.role().name()).action("DECISION_RECORDED").resourceType("VERIFICATION_TASK").resourceId(taskId).reason(request.getComments()).outcome(request.getDecision().name()).build());
+        return response;
+    }
+
     public TaskResponse reassignTask(UUID taskId, String newOfficerId) {
         VerificationTask task = findTask(taskId);
         if (task.isTerminal()) {
@@ -232,27 +257,95 @@ public class VerificationService {
         return TaskResponse.from(taskRepository.save(task));
     }
 
+    public TaskResponse reassignTask(UUID taskId, String newOfficerId, String reason, com.sgdts.sgdts.security.AccountPrincipal actor) {
+        if(actor==null || (actor.role()!=com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && actor.role()!=com.sgdts.sgdts.security.SgdtsRole.ADMINISTRATOR))
+            throw new AccessDeniedException("Only field coordination staff or administrators may assign verification work");
+        if(reason==null || reason.trim().length()<8) throw new BusinessException("Assignment or reassignment reason must contain at least 8 characters");
+        VerificationTask task=findTask(taskId);
+        if(task.isTerminal()) throw new ConflictException("Cannot reassign a completed or cancelled task");
+        boolean coordinatorOwnsThisStage=task.getStage()==VerificationStage.INITIAL_REVIEW && task.getAssignedOfficerId()!=null && task.getAssignedOfficerId().equalsIgnoreCase(actor.officerId());
+        boolean coordinatorOwnsThisCase=task.getStage()==VerificationStage.FIELD_VERIFICATION && taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream().anyMatch(previous->previous.getStage()==VerificationStage.INITIAL_REVIEW && previous.getStatus()==TaskStatus.COMPLETED && previous.getDecision()==Decision.APPROVE && actor.officerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
+        if(actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && !coordinatorOwnsThisStage && !coordinatorOwnsThisCase)
+            throw new AccessDeniedException("A field coordinator may route only work from their assigned district case");
+        if(officerProfiles==null) throw new BusinessException("Officer profile and jurisdiction registry is unavailable");
+        OfficerProfile target=officerProfiles.findByOfficerIdIgnoreCase(newOfficerId==null?"":newOfficerId.trim()).filter(OfficerProfile::isActive)
+                .orElseThrow(()->new BusinessException("Target officer must have an active registered officer profile"));
+        if(userAccounts==null||userAccounts.findByOfficerIdIgnoreCase(target.getOfficerId()).filter(com.sgdts.sgdts.security.UserAccount::isActive).filter(a->roleFor(target.getOfficerType())==a.getRole()).isEmpty())
+            throw new BusinessException("Target officer account must be active and match the registered profile role");
+        OfficerType requiredType=switch(task.getStage()) {case INITIAL_REVIEW->OfficerType.FIELD_COORDINATOR;case FIELD_VERIFICATION->OfficerType.FIELD_VERIFICATION;case DISTRICT_REVIEW->OfficerType.DISTRICT_NODAL;case SENIOR_APPROVAL->OfficerType.STATE_REVIEW;case FINANCE_REVIEW->OfficerType.FINANCE_SANCTION;};
+        if(target.getOfficerType()!=requiredType) throw new BusinessException("Target officer is not qualified for the task's workflow stage");
+        if(actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER) {
+            OfficerProfile coordinator=officerProfiles.findByOfficerIdIgnoreCase(actor.officerId()).filter(OfficerProfile::isActive)
+                    .orElseThrow(()->new AccessDeniedException("Field coordinator has no active jurisdiction profile"));
+            if(!coordinator.getStateCode().equalsIgnoreCase(target.getStateCode()) || !coordinator.getDistrictCode().equalsIgnoreCase(target.getDistrictCode()))
+                throw new AccessDeniedException("Target officer is outside the coordinator's authorized district");
+            if(task.getStage()!=VerificationStage.FIELD_VERIFICATION) throw new AccessDeniedException("Field coordinators may assign field verification work only");
+        }
+        String previous=task.getAssignedOfficerId();
+        task.setAssignedOfficerId(target.getOfficerId());task.setAssignedOfficerType(target.getOfficerType());task.setAssignedAt(LocalDateTime.now());
+        VerificationTask saved=taskRepository.save(task);
+        if(verificationAudits!=null) verificationAudits.save(VerificationAuditEvent.builder().taskId(taskId).applicationId(task.getApplicationId()).actorId(actor.officerId()==null?actor.email():actor.officerId()).actorRole(actor.role().name()).action(previous==null?"TASK_ASSIGNED":"TASK_REASSIGNED").resourceType("VERIFICATION_TASK").resourceId(taskId).reason(reason.trim()).outcome("Assigned to "+target.getOfficerId()+(previous==null?"":" from "+previous)).build());
+        if(officerNotifications!=null) officerNotifications.save(OfficerNotification.builder().officerId(target.getOfficerId()).eventType(previous==null?"TASK_ASSIGNED":"TASK_REASSIGNED").message("A verification task has been assigned to your officer account").applicationId(task.getApplicationId()).taskId(taskId).build());
+        if(officerNotifications!=null&&task.getStage()==VerificationStage.DISTRICT_REVIEW&&verificationReports!=null&&verificationReports.findFirstByApplicationIdOrderBySubmittedAtDesc(task.getApplicationId()).isPresent()) officerNotifications.save(OfficerNotification.builder().officerId(target.getOfficerId()).eventType("REPORT_SUBMITTED").message("A submitted field verification report is awaiting your district review").applicationId(task.getApplicationId()).taskId(taskId).build());
+        return TaskResponse.from(saved);
+    }
+
+    private com.sgdts.sgdts.security.SgdtsRole roleFor(OfficerType type){return switch(type){case FIELD_COORDINATOR,BLOCK_PROGRAMME->com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER;case FIELD_VERIFICATION->com.sgdts.sgdts.security.SgdtsRole.FIELD_VERIFICATION_OFFICER;case DISTRICT_NODAL->com.sgdts.sgdts.security.SgdtsRole.DISTRICT_OFFICER;case STATE_REVIEW->com.sgdts.sgdts.security.SgdtsRole.SANCTIONING_OFFICER;case FINANCE_SANCTION->com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER;case GENERAL_VERIFICATION->throw new BusinessException("General verification profiles cannot receive operational tasks");};}
+
+    /** Completes field verification as a stage transition only after a report has been durably saved. */
+    public TaskResponse completeFieldReport(UUID taskId, String officerId, String reportOutcome) {
+        VerificationTask task=findTask(taskId);
+        VerificationWorkflow workflow=workflowRepository.findById(task.getWorkflowId()).orElseThrow(()->new NotFoundException("Workflow",task.getWorkflowId()));
+        if(task.getStage()!=VerificationStage.FIELD_VERIFICATION || !workflow.hasNextStage()
+                || !VerificationStage.DISTRICT_REVIEW.name().equals(workflow.getStages().get(workflow.getCurrentStageIndex()+1)))
+            throw new BusinessException("Submitted field reports must advance to the configured district review stage");
+        RecordDecisionRequest transition=new RecordDecisionRequest();transition.setActorId(officerId);transition.setDecision(Decision.APPROVE);
+        transition.setComments("Field report submitted; field outcome="+reportOutcome);
+        return recordDecision(taskId,transition);
+    }
+
+    /** Records a district recommendation and moves only to the next permitted workflow stage. */
+    public TaskResponse applyDistrictAction(UUID taskId,String officerId,DistrictAction action,String reason) {
+        VerificationTask task=findTask(taskId);
+        if(task.getStage()!=VerificationStage.DISTRICT_REVIEW || task.isTerminal()) throw new BusinessException("District action requires an open district review task");
+        VerificationWorkflow workflow=workflowRepository.findById(task.getWorkflowId()).orElseThrow(()->new NotFoundException("Workflow",task.getWorkflowId()));
+        if(action==DistrictAction.RECOMMEND_APPROVAL || action==DistrictAction.RECOMMEND_REJECTION) {
+            if(!workflow.hasNextStage() || !VerificationStage.SENIOR_APPROVAL.name().equals(workflow.getStages().get(workflow.getCurrentStageIndex()+1)))
+                throw new BusinessException("A district recommendation must proceed to the sanctioning authority stage; configure SENIOR_APPROVAL next");
+            RecordDecisionRequest transition=new RecordDecisionRequest();transition.setActorId(officerId);transition.setDecision(Decision.APPROVE);transition.setComments("District recommendation "+action+": "+reason);
+            return recordDecision(taskId,transition);
+        }
+        if(action==DistrictAction.ESCALATE) {
+            task.setStatus(TaskStatus.ESCALATED);task.setDecision(Decision.FLAG_FOR_REVIEW);task.setComments(reason);task.getEscalationHistory().add("DISTRICT_ESCALATION:"+LocalDateTime.now()+":"+reason);
+            task.setEscalationLevel(task.getEscalationLevel()==EscalationLevel.NONE?EscalationLevel.LEVEL_1:task.getEscalationLevel());return TaskResponse.from(taskRepository.save(task));
+        }
+        int fieldIndex=workflow.getStages().indexOf(VerificationStage.FIELD_VERIFICATION.name());
+        if(fieldIndex<0) throw new BusinessException("The workflow has no field verification stage to reopen");
+        boolean activeDuplicate=taskRepository.findByWorkflowId(workflow.getId()).stream().anyMatch(t->t.getStage()==VerificationStage.FIELD_VERIFICATION&&!t.isTerminal());
+        if(activeDuplicate) throw new ConflictException("An active field verification task already exists for this workflow");
+        task.setStatus(TaskStatus.COMPLETED);task.setDecision(Decision.RETURN_FOR_CORRECTION);task.setCompletedAt(LocalDateTime.now());task.setComments(reason);taskRepository.save(task);
+        workflow.setCurrentStageIndex(fieldIndex);workflow.setStatus(TaskStatus.PENDING);workflow.setCompletedAt(null);workflowRepository.save(workflow);
+        VerificationTask followup=createTask(workflow,VerificationStage.FIELD_VERIFICATION.name());
+        applicationService.updateVerificationState(workflow.getApplicationId(),VerificationStage.FIELD_VERIFICATION.name(),ApplicationStatus.UNDER_VERIFICATION);
+        return TaskResponse.from(followup);
+    }
+
     // ── private helpers ──────────────────────────────────────────────────────
 
     private void handleApprove(VerificationWorkflow workflow, VerificationTask task) {
-        if (workflow.hasNextStage()) {
-            workflow.advanceStage();
-            workflowRepository.save(workflow);
-            String nextStage = workflow.currentStageName();
-            createTask(workflow, nextStage);
-            applicationService.updateVerificationState(
-                    workflow.getApplicationId(), nextStage, ApplicationStatus.UNDER_VERIFICATION);
-            log.info("Workflow {} advanced to stage {}", workflow.getId(), nextStage);
-        } else {
-            // All stages approved — final approval
-            workflow.setStatus(TaskStatus.COMPLETED);
-            workflow.setFinalDecision(Decision.APPROVE);
-            workflow.setCompletedAt(LocalDateTime.now());
-            workflowRepository.save(workflow);
-            applicationService.updateVerificationState(
-                    workflow.getApplicationId(), null, ApplicationStatus.APPROVED);
-            log.info("Workflow {} completed with APPROVED", workflow.getId());
+        // Bring unfinished legacy routes into the new sequence before they can grant final approval.
+        var route = sanctionRoute(workflow.getStages());
+        if (!route.equals(workflow.getStages())) workflow.setStages(route);
+        if (!task.getStage().name().equals(workflow.currentStageName()) || !workflow.hasNextStage()) {
+            throw new ConflictException("The task does not match the active workflow stage");
         }
+        workflow.advanceStage();
+        workflowRepository.save(workflow);
+        String nextStage = workflow.currentStageName();
+        createTask(workflow, nextStage);
+        var status = task.getStage()==VerificationStage.SENIOR_APPROVAL ? ApplicationStatus.APPROVED : ApplicationStatus.UNDER_VERIFICATION;
+        applicationService.updateVerificationState(workflow.getApplicationId(), nextStage, status);
+        log.info("Workflow {} advanced to stage {}", workflow.getId(), nextStage);
     }
 
     private void handleReject(VerificationWorkflow workflow) {
@@ -287,7 +380,7 @@ public class VerificationService {
         }
     }
 
-    private VerificationTask createTask(VerificationWorkflow workflow, String stageName) {
+    VerificationTask createTask(VerificationWorkflow workflow, String stageName) {
         VerificationStage stage;
         try {
             stage = VerificationStage.valueOf(stageName);
@@ -296,30 +389,20 @@ public class VerificationService {
                     + ". Valid stages: " + List.of(VerificationStage.values()));
         }
 
-        String assignedOfficerId = officerForStage(stage);
         VerificationTask task = VerificationTask.builder()
                 .workflowId(workflow.getId())
                 .applicationId(workflow.getApplicationId())
                 .stage(stage)
-                .assignedOfficerId(assignedOfficerId)
-                .assignedOfficerType(OfficerType.fromOfficerId(assignedOfficerId))
-                .assignedAt(assignedOfficerId == null ? null : LocalDateTime.now())
+                .assignedOfficerId(null)
+                .assignedOfficerType(null)
+                .assignedAt(null)
                 .status(TaskStatus.PENDING)
                 .escalationLevel(EscalationLevel.NONE)
                 .dueAt(LocalDateTime.now().plusHours(TASK_DUE_HOURS))
                 .build();
-        return taskRepository.save(task);
-    }
-
-    private String officerForStage(VerificationStage stage) {
-        return switch (stage) {
-            case INITIAL_REVIEW -> null; // intake task is assigned by the administrator
-            case FIELD_VERIFICATION -> "OFFICER-FIELD";
-            case DISTRICT_REVIEW -> "OFFICER-DISTRICT";
-            case SENIOR_APPROVAL -> "OFFICER-STATE";
-            // Keep a separate maker/checker identity for the finance release review.
-            case FINANCE_REVIEW -> "OFFICER-FINANCE-02";
-        };
+        VerificationTask saved=taskRepository.save(task);
+        if(stage==VerificationStage.FIELD_VERIFICATION&&schemeRequirements!=null&&verificationChecklists!=null) schemeRequirements.findBySchemeIdOrderByRequirementName(workflow.getSchemeId()).forEach(template->verificationChecklists.save(VerificationChecklistItem.builder().taskId(saved.getId()).itemKey(template.getItemKey()).requirementName(template.getRequirementName()).description(template.getDescription()).instructions(template.getInstructions()).mandatory(template.isMandatory()).updatedBy("SYSTEM").updatedAt(LocalDateTime.now()).build()));
+        return saved;
     }
 
     private VerificationTask findTask(UUID taskId) {

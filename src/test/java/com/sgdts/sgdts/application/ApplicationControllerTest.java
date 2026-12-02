@@ -20,6 +20,13 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.sgdts.sgdts.security.AccountPrincipal;
+import com.sgdts.sgdts.security.ApplicationAccessService;
+import com.sgdts.sgdts.security.SgdtsRole;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
+import static org.mockito.Mockito.doNothing;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -42,11 +49,15 @@ class ApplicationControllerTest {
     @MockitoBean
     private ApplicationService applicationService;
 
+    @MockitoBean private ApplicationAccessService access;
+
     private UUID appId;
     private ApplicationResponse sampleResponse;
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccountPrincipal(UUID.randomUUID(),"admin@example.gov",SgdtsRole.ADMINISTRATOR,null,null),null,List.of()));
         appId = UUID.randomUUID();
         sampleResponse = ApplicationResponse.builder()
                 .id(appId)
@@ -61,6 +72,8 @@ class ApplicationControllerTest {
                 .updatedAt(LocalDateTime.now())
                 .build();
     }
+
+    @AfterEach void clearContext(){SecurityContextHolder.clearContext();}
 
     @Test
     @DisplayName("POST /api/v1/applications creates draft with 201 CREATED")
@@ -104,8 +117,10 @@ class ApplicationControllerTest {
     @Test
     @DisplayName("GET /api/v1/applications returns paged applications")
     void testListApplications() throws Exception {
-        when(applicationService.listApplications(any(), any(), any(), any()))
-                .thenReturn(new PageImpl<>(List.of(sampleResponse)));
+        when(access.listScoped(any(),any(),any(),any(),any())).thenReturn(new PageImpl<>(List.of(
+                GrantApplication.builder().id(appId).referenceNumber("APP-123456789").beneficiaryId(sampleResponse.getBeneficiaryId())
+                        .schemeId(sampleResponse.getSchemeId()).requestedAmount(sampleResponse.getRequestedAmount())
+                        .status(ApplicationStatus.DRAFT).build())));
 
         mockMvc.perform(get("/api/v1/applications?page=0&size=10"))
                 .andExpect(status().isOk())

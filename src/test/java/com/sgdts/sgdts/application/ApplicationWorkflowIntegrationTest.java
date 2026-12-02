@@ -48,6 +48,8 @@ class ApplicationWorkflowIntegrationTest {
     @Autowired
     private VerificationService verificationService;
 
+    @Autowired private com.sgdts.sgdts.verification.SanctionService sanctions;
+
     @Autowired
     private VerificationTaskRepository taskRepository;
 
@@ -143,19 +145,25 @@ class ApplicationWorkflowIntegrationTest {
 
         // Verify verification workflow
         WorkflowResponse workflow = verificationService.getWorkflow(draft.getId());
-        assertThat(workflow.getStages()).containsExactly("INITIAL_REVIEW");
+        assertThat(workflow.getStages()).containsExactly("INITIAL_REVIEW","SENIOR_APPROVAL","FINANCE_REVIEW");
         assertThat(workflow.getTasks()).hasSize(1);
         UUID taskId = workflow.getTasks().get(0).getId();
+        // The workflow deliberately starts unassigned; tests attach a concrete reviewer before exercising decisions.
+        var verificationTask = taskRepository.findById(taskId).orElseThrow();
+        verificationTask.setAssignedOfficerId("OFFICER-FIELD");
+        verificationTask.setAssignedOfficerType(OfficerType.FIELD_VERIFICATION);
+        taskRepository.save(verificationTask);
 
         // 5. Officer records approval on task
         RecordDecisionRequest decReq = new RecordDecisionRequest();
         decReq.setDecision(Decision.APPROVE);
-        decReq.setActorId("OFFICER_FIELD_01");
+        decReq.setActorId("OFFICER-FIELD");
         decReq.setComments("Applicant meets all requirements and land verified");
 
         verificationService.recordDecision(taskId, decReq);
 
         // Final verification check: application is APPROVED
+        com.sgdts.sgdts.verification.SanctionTestCase.approveAndValidate(taskRepository,sanctions,draft.getId(),new BigDecimal("45000"));
         GrantApplication approvedApp = applicationService.findApplication(draft.getId());
         assertThat(approvedApp.getStatus()).isEqualTo(ApplicationStatus.APPROVED);
 

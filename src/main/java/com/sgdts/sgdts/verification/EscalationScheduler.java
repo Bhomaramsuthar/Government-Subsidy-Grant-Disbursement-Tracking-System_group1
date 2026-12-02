@@ -21,7 +21,8 @@ public class EscalationScheduler {
     @Scheduled(fixedDelayString = "${sgdts.escalation.interval-ms:3600000}")
     public void runEscalation() {
         log.debug("Escalation scheduler triggered");
+        int reminders=escalationService.notifyUpcomingDeadlines(java.time.LocalDateTime.now());
         int count = escalationService.escalateOverdueTasks();
-        log.info("Escalation scheduler completed: {} task(s) escalated", count);
+        log.info("Escalation scheduler completed: {} task(s) escalated, {} deadline reminder(s) recorded", count,reminders);
     }
 }

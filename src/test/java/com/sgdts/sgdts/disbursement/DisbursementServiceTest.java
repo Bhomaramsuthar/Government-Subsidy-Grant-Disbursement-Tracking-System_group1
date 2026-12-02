@@ -10,6 +10,7 @@ import com.sgdts.sgdts.disbursement.dto.CreateDisbursementPlanRequest;
 import com.sgdts.sgdts.disbursement.dto.CreateDisbursementStageRequest;
 import com.sgdts.sgdts.disbursement.dto.DisbursementPlanResponse;
 import com.sgdts.sgdts.disbursement.dto.DisbursementStageResponse;
+import com.sgdts.sgdts.disbursement.dto.SupplementarySanctionRequest;
 import com.sgdts.sgdts.utilization.FundUtilizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +49,14 @@ class DisbursementServiceTest {
 
     @Mock
     private FundUtilizationService fundUtilizationService;
+
+    @Mock
+    private SupplementarySanctionRepository supplementarySanctionRepository;
+
+    @Mock private com.sgdts.sgdts.verification.SanctionOrderRepository orders;
+
+    @Mock private PaymentAudit audit;
+    @Mock private PaymentBatchService payments;
 
     @InjectMocks
     private DisbursementService disbursementService;
@@ -95,6 +104,8 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Create plan succeeds when application is APPROVED and no active plan exists")
     void testCreatePlan_Success() {
+        when(orders.lockForPlan(applicationId)).thenReturn(Optional.of(com.sgdts.sgdts.verification.SanctionOrder.builder()
+                .sanctionedAmount(new BigDecimal("75000.00")).validatedAt(java.time.LocalDateTime.now()).build()));
         when(applicationService.findApplication(applicationId)).thenReturn(approvedApp);
         when(planRepository.existsByApplicationIdAndPlanStatusIn(eq(applicationId), any())).thenReturn(false);
         when(planRepository.save(any(DisbursementPlan.class))).thenAnswer(i -> {
@@ -113,7 +124,7 @@ class DisbursementServiceTest {
 
         assertThat(resp).isNotNull();
         assertThat(resp.getPlanStatus()).isEqualTo(DisbursementStatus.DRAFT);
-        assertThat(resp.getTotalSanctionedAmount()).isEqualByComparingTo("100000.00");
+        assertThat(resp.getTotalSanctionedAmount()).isEqualByComparingTo("75000.00");
         verify(planRepository).save(any(DisbursementPlan.class));
     }
 
@@ -150,7 +161,7 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Add stage succeeds when amount does not exceed sanctioned total and stage number is unique")
     void testAddStage_Success() {
-        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.existsByPlanIdAndStageNumber(planId, 1)).thenReturn(false);
         when(stageRepository.sumAmountByPlanIdAndStatusNot(eq(planId), any())).thenReturn(BigDecimal.ZERO);
         when(stageRepository.save(any(DisbursementStage.class))).thenAnswer(i -> {
@@ -176,7 +187,7 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Add stage throws ConflictException if stage number already exists")
     void testAddStage_ThrowsConflictException_DuplicateStageNumber() {
-        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.existsByPlanIdAndStageNumber(planId, 1)).thenReturn(true);
 
         CreateDisbursementStageRequest req = CreateDisbursementStageRequest.builder()
@@ -193,7 +204,7 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Add stage throws BusinessException if total stage amount exceeds sanctioned amount")
     void testAddStage_ThrowsBusinessException_ExceedsSanctioned() {
-        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.existsByPlanIdAndStageNumber(planId, 1)).thenReturn(false);
         when(stageRepository.sumAmountByPlanIdAndStatusNot(eq(planId), any())).thenReturn(new BigDecimal("70000.00"));
 
@@ -211,11 +222,14 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Activate plan succeeds when total stage amounts equal sanctioned amount")
     void testActivatePlan_Success() {
-        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.findByPlanIdOrderByStageNumberAsc(planId)).thenReturn(List.of(scheduledStage));
         when(stageRepository.sumAmountByPlanIdAndStatusNot(eq(planId), any())).thenReturn(new BigDecimal("100000.00"));
         when(planRepository.save(any(DisbursementPlan.class))).thenReturn(draftPlan);
 
+        when(applicationService.findApplication(applicationId)).thenReturn(approvedApp);
+        when(orders.findByApplicationId(applicationId)).thenReturn(Optional.of(com.sgdts.sgdts.verification.SanctionOrder.builder()
+                .sanctionedAmount(draftPlan.getTotalSanctionedAmount()).validatedAt(LocalDateTime.now()).build()));
         DisbursementPlanResponse resp = disbursementService.activatePlan(planId);
 
         assertThat(resp.getPlanStatus()).isEqualTo(DisbursementStatus.ACTIVE);
@@ -224,7 +238,7 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Activate plan throws BusinessException if stage amounts do not match sanctioned amount")
     void testActivatePlan_ThrowsBusinessException_WhenSumMismatch() {
-        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.findByPlanIdOrderByStageNumberAsc(planId)).thenReturn(List.of(scheduledStage));
         when(stageRepository.sumAmountByPlanIdAndStatusNot(eq(planId), any())).thenReturn(new BigDecimal("60000.00"));
 
@@ -236,6 +250,9 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Prepare stage succeeds when mandatory compliance is verified")
     void testPrepareStage_Success() {
+        draftPlan.setPlanStatus(DisbursementStatus.ACTIVE);
+        when(stageRepository.planIdsForStages(List.of(stageId))).thenReturn(List.of(planId));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.findById(stageId)).thenReturn(Optional.of(scheduledStage));
         when(complianceService.isStageComplianceMet(stageId)).thenReturn(true);
         when(stageRepository.save(any(DisbursementStage.class))).thenReturn(scheduledStage);
@@ -248,6 +265,9 @@ class DisbursementServiceTest {
     @Test
     @DisplayName("Prepare stage throws BusinessException when mandatory compliance is not met")
     void testPrepareStage_ThrowsBusinessException_WhenComplianceNotMet() {
+        draftPlan.setPlanStatus(DisbursementStatus.ACTIVE);
+        when(stageRepository.planIdsForStages(List.of(stageId))).thenReturn(List.of(planId));
+        when(planRepository.lockById(planId)).thenReturn(Optional.of(draftPlan));
         when(stageRepository.findById(stageId)).thenReturn(Optional.of(scheduledStage));
         when(complianceService.isStageComplianceMet(stageId)).thenReturn(false);
 
@@ -257,33 +277,40 @@ class DisbursementServiceTest {
     }
 
     @Test
-    @DisplayName("Release stage transitions to DISBURSED, records disbursement, and sets releasedAt")
-    void testReleaseStage_Success() {
-        draftPlan.setPlanStatus(DisbursementStatus.ACTIVE);
-        scheduledStage.setStatus(DisbursementStageStatus.READY);
-
-        when(stageRepository.findById(stageId)).thenReturn(Optional.of(scheduledStage));
+    @DisplayName("APP-1796063926478 draft plan cannot receive a supplementary disbursement")
+    void draftPlanCannotReceiveSupplementaryDisbursement() {
+        approvedApp.setReferenceNumber("APP-1796063926478");
+        draftPlan.setPlanStatus(DisbursementStatus.DRAFT);
         when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
-        when(complianceService.isStageComplianceMet(stageId)).thenReturn(true);
-        when(stageRepository.save(any(DisbursementStage.class))).thenAnswer(i -> i.getArgument(0));
-        when(stageRepository.findByPlanIdOrderByStageNumberAsc(planId)).thenReturn(List.of(scheduledStage));
 
-        DisbursementStageResponse resp = disbursementService.releaseStage(stageId);
+        SupplementarySanctionRequest request = new SupplementarySanctionRequest();
+        request.setSanctionReference("TEST-SANCTION-001");
+        request.setAmount(new BigDecimal("500.00"));
+        request.setReason("Boundary test: plan has not completed its original tranches");
+        request.setApprovedBy("Test Finance Authority");
 
-        assertThat(resp.getStatus()).isEqualTo(DisbursementStageStatus.DISBURSED);
-        assertThat(resp.getReleasedAt()).isNotNull();
-        verify(fundUtilizationService).recordStageDisbursement(eq(applicationId), eq(stageId), eq(scheduledStage.getAmount()));
-        verify(planRepository).save(argThat(p -> p.getPlanStatus() == DisbursementStatus.COMPLETED));
+        assertThatThrownBy(() -> disbursementService.createNextDisbursement(planId, request))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("only follow a completed plan");
+
+        verifyNoInteractions(supplementarySanctionRepository);
+        verify(stageRepository, never()).save(any(DisbursementStage.class));
     }
 
     @Test
-    @DisplayName("Release stage throws BusinessException if stage is already DISBURSED")
-    void testReleaseStage_ThrowsBusinessException_WhenAlreadyDisbursed() {
-        scheduledStage.setStatus(DisbursementStageStatus.DISBURSED);
-        when(stageRepository.findById(stageId)).thenReturn(Optional.of(scheduledStage));
+    void completedPlanRequiresANewSanctionOrder() {
+        draftPlan.setPlanStatus(DisbursementStatus.COMPLETED);
+        when(planRepository.findById(planId)).thenReturn(Optional.of(draftPlan));
+        assertThatThrownBy(() -> disbursementService.createNextDisbursement(planId, new SupplementarySanctionRequest()))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("separately issued order");
+        verify(planRepository, never()).save(any());
+    }
 
-        assertThatThrownBy(() -> disbursementService.releaseStage(stageId))
-                .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("Cannot release stage in status: DISBURSED");
+    @Test
+    void directReleaseCannotBypassPaymentRejection() {
+        when(payments.create(List.of(stageId))).thenThrow(new ConflictException("Stage already paid"));
+        assertThatThrownBy(() -> disbursementService.releaseStage(stageId)).isInstanceOf(ConflictException.class);
+        verifyNoInteractions(fundUtilizationService);
+        verify(stageRepository, never()).save(any());
     }
 }

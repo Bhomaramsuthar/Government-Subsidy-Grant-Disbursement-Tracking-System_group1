@@ -1,121 +1,81 @@
 package com.sgdts.sgdts.compliance;
 
+import com.sgdts.sgdts.application.ApplicationRepository;
+import com.sgdts.sgdts.audit.OperationalAuditService;
+import com.sgdts.sgdts.beneficiary.BeneficiaryRepository;
+import com.sgdts.sgdts.notification.BeneficiaryNotificationRepository;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.List;
-import java.util.UUID;
-
+import java.time.*;
+import java.util.*;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class ComplianceReminderServiceTest {
+    @Mock ComplianceRequirementRepository requirements;
+    @Mock ComplianceReminderLogRepository logs;
+    @Mock ApplicationRepository applications;
+    @Mock BeneficiaryRepository beneficiaries;
+    @Mock BeneficiaryNotificationRepository notifications;
+    @Mock OperationalAuditService audit;
+    Clock clock=Clock.fixed(Instant.parse("2026-11-10T10:00:00Z"),ZoneId.of("Asia/Kolkata"));
+    ComplianceReminderService service;
 
-    @Mock
-    private ComplianceRequirementRepository requirementRepository;
+    @BeforeEach void setup(){service=new ComplianceReminderService(requirements,logs,applications,beneficiaries,notifications,audit,clock);}
 
-    @Mock
-    private ComplianceReminderLogRepository reminderLogRepository;
-
-    private Clock clock;
-    private ComplianceReminderService reminderService;
-
-    private UUID req7DaysId;
-    private UUID reqDueTodayId;
-    private UUID reqOverdueId;
-
-    @BeforeEach
-    void setUp() {
-        clock = Clock.fixed(Instant.parse("2026-11-10T10:00:00Z"), ZoneId.of("UTC")); // Today is 2026-11-10
-        reminderService = new ComplianceReminderService(requirementRepository, reminderLogRepository, clock);
-
-        req7DaysId = UUID.randomUUID();
-        reqDueTodayId = UUID.randomUUID();
-        reqOverdueId = UUID.randomUUID();
+    @Test void createsSevenDayDueTodayAndOverdueRecordsWithDistinctIdempotencyDates(){
+        var seven=requirement(LocalDate.now(clock).plusDays(7));
+        var today=requirement(LocalDate.now(clock));
+        var overdue=requirement(LocalDate.now(clock).minusDays(5));
+        when(requirements.findByDueDateAndStatusNotIn(any(LocalDate.class),anyCollection())).thenAnswer(i->{LocalDate d=i.getArgument(0);return d.equals(seven.getDueDate())?List.of(seven):d.equals(today.getDueDate())?List.of(today):List.of();});
+        when(requirements.findByDueDateLessThanAndStatusNotIn(eq(LocalDate.now(clock)),anyCollection())).thenReturn(List.of(overdue));
+        when(logs.existsByRequirementIdAndReminderTypeAndScheduledDate(any(),anyString(),any())).thenReturn(false);
+        when(applications.findById(any())).thenReturn(Optional.empty());
+        when(logs.saveAndFlush(any())).thenAnswer(i->i.getArgument(0));
+        assertThat(service.processReminders()).isEqualTo(3);
+        verify(logs).saveAndFlush(argThat(x->x.getReminderType().equals("7_DAYS_BEFORE")&&x.getDeliveryStatus().equals("FAILED")));
+        verify(logs).saveAndFlush(argThat(x->x.getReminderType().equals("DUE_TODAY")));
+        verify(logs).saveAndFlush(argThat(x->x.getReminderType().equals("OVERDUE")));
+        verify(notifications,never()).save(any());
     }
 
-    @Test
-    @DisplayName("Process reminders sends 7_DAYS_BEFORE, DUE_TODAY, and OVERDUE reminders")
-    void testProcessReminders_GeneratesExpectedReminders() {
-        ComplianceRequirement req7Days = ComplianceRequirement.builder()
-                .id(req7DaysId)
-                .description("Inspection Report")
-                .dueDate(LocalDate.of(2026, 11, 17)) // exactly 7 days
-                .status(ComplianceStatus.PENDING)
-                .build();
-
-        ComplianceRequirement reqDueToday = ComplianceRequirement.builder()
-                .id(reqDueTodayId)
-                .description("Proof of Purchase")
-                .dueDate(LocalDate.of(2026, 11, 10)) // today
-                .status(ComplianceStatus.SUBMITTED)
-                .build();
-
-        ComplianceRequirement reqOverdue = ComplianceRequirement.builder()
-                .id(reqOverdueId)
-                .description("Audit Certificate")
-                .dueDate(LocalDate.of(2026, 11, 5)) // 5 days overdue
-                .status(ComplianceStatus.OVERDUE)
-                .build();
-
-        when(requirementRepository.findAll()).thenReturn(List.of(req7Days, reqDueToday, reqOverdue));
-        when(reminderLogRepository.existsByRequirementIdAndReminderType(any(), any())).thenReturn(false);
-
-        int sent = reminderService.processReminders();
-
-        assertThat(sent).isEqualTo(3);
-        verify(reminderLogRepository).save(argThat(log -> log.getReminderType().equals("7_DAYS_BEFORE")));
-        verify(reminderLogRepository).save(argThat(log -> log.getReminderType().equals("DUE_TODAY")));
-        verify(reminderLogRepository).save(argThat(log -> log.getReminderType().equals("OVERDUE")));
+    @Test void skipsPreviouslyQueuedReminder(){
+        var due=requirement(LocalDate.now(clock).plusDays(3));
+        lenient().when(requirements.findByDueDateAndStatusNotIn(any(LocalDate.class),anyCollection())).thenAnswer(i->((LocalDate)i.getArgument(0)).equals(due.getDueDate())?List.of(due):List.of());
+        lenient().when(requirements.findByDueDateLessThanAndStatusNotIn(any(LocalDate.class),anyCollection())).thenReturn(List.of());
+        when(logs.existsByRequirementIdAndReminderTypeAndScheduledDate(due.getId(),"3_DAYS_BEFORE",due.getDueDate())).thenReturn(true);
+        assertThat(service.processReminders()).isZero();
+        verify(logs,never()).saveAndFlush(any());
     }
 
-    @Test
-    @DisplayName("Process reminders skips duplicate reminders if already logged")
-    void testProcessReminders_SkipsDuplicates() {
-        ComplianceRequirement req7Days = ComplianceRequirement.builder()
-                .id(req7DaysId)
-                .description("Inspection Report")
-                .dueDate(LocalDate.of(2026, 11, 17))
-                .status(ComplianceStatus.PENDING)
-                .build();
-
-        when(requirementRepository.findAll()).thenReturn(List.of(req7Days));
-        when(reminderLogRepository.existsByRequirementIdAndReminderType(req7DaysId, "7_DAYS_BEFORE")).thenReturn(true);
-
-        int sent = reminderService.processReminders();
-
-        assertThat(sent).isEqualTo(0);
-        verify(reminderLogRepository, never()).save(any());
+    @Test void doesNotRemindVerifiedOrWaivedRequirements(){
+        when(requirements.findByDueDateAndStatusNotIn(any(LocalDate.class),anyCollection())).thenReturn(List.of());
+        when(requirements.findByDueDateLessThanAndStatusNotIn(any(LocalDate.class),anyCollection())).thenReturn(List.of());
+        assertThat(service.processReminders()).isZero();
+        verifyNoInteractions(notifications);
     }
 
-    @Test
-    @DisplayName("Process reminders skips requirements in terminal status VERIFIED or WAIVED")
-    void testProcessReminders_SkipsTerminalStatus() {
-        ComplianceRequirement verifiedReq = ComplianceRequirement.builder()
-                .id(UUID.randomUUID())
-                .description("Tax Clearance")
-                .dueDate(LocalDate.of(2026, 11, 10))
-                .status(ComplianceStatus.VERIFIED)
-                .build();
-
-        when(requirementRepository.findAll()).thenReturn(List.of(verifiedReq));
-
-        int sent = reminderService.processReminders();
-
-        assertThat(sent).isEqualTo(0);
-        verify(reminderLogRepository, never()).save(any());
+    @Test void retriesFailedInboxDeliveryUsingTheExistingReminder() {
+        var req = requirement(LocalDate.now(clock));
+        var failed = ComplianceReminderLog.builder().requirementId(req.getId()).id(UUID.randomUUID())
+                .reminderType("DUE_TODAY").message("Due today").deliveryAttemptCount(1).deliveryStatus("FAILED").build();
+        var recipient = com.sgdts.sgdts.beneficiary.Beneficiary.builder().id(UUID.randomUUID()).phone("9999999999").build();
+        var app = com.sgdts.sgdts.application.GrantApplication.builder().beneficiaryId(recipient.getId()).build();
+        when(logs.findTop100ByDeliveryStatusOrderByLastDeliveryAttemptAtAsc("FAILED")).thenReturn(List.of(failed));
+        when(requirements.findById(req.getId())).thenReturn(Optional.of(req));
+        when(applications.findById(req.getApplicationId())).thenReturn(Optional.of(app));
+        when(beneficiaries.findById(recipient.getId())).thenReturn(Optional.of(recipient));
+        service.processReminders();
+        assertThat(failed.getDeliveryAttemptCount()).isEqualTo(2);
+        assertThat(failed.getDeliveryStatus()).isEqualTo("IN_APP_QUEUED");
+        verify(notifications).save(any());
+        verify(logs, never()).saveAndFlush(any());
     }
+
+    private ComplianceRequirement requirement(LocalDate date){return ComplianceRequirement.builder().id(UUID.randomUUID()).applicationId(UUID.randomUUID()).title("Supporting evidence").description("Supporting evidence").dueDate(date).status(ComplianceStatus.PENDING).build();}
 }

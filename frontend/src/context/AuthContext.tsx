@@ -4,6 +4,8 @@ import { DEMO_BENEFICIARIES } from '@/lib/demoData'
 import axios from 'axios'
 
 export type UserRole = 'ADMIN' | 'OFFICER' | 'BENEFICIARY'
+export type BackendRole = 'ADMINISTRATOR' | 'FIELD_OFFICER' | 'FIELD_VERIFICATION_OFFICER' | 'DISTRICT_OFFICER' | 'SANCTIONING_OFFICER' | 'FINANCE_OFFICER' | 'BENEFICIARY' | 'AUDITOR'
+export interface AuthenticatedIdentity { id: string; email: string; role: BackendRole; officerId?: string | null; beneficiaryId?: string | null }
 
 interface AuthContextType {
   role: UserRole
@@ -18,6 +20,10 @@ interface AuthContextType {
   setIsDemoDataMode: (enabled: boolean) => void
   backendOnline: boolean | null
   checkBackendStatus: () => Promise<boolean>
+  authenticated: boolean
+  sessionUser: AuthenticatedIdentity | null
+  signIn: (email: string, password: string) => Promise<void>
+  signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -26,6 +32,10 @@ const STORAGE_KEY_ROLE = 'sgdts_demo_role'
 const STORAGE_KEY_OFFICER = 'sgdts_demo_officer'
 const STORAGE_KEY_BENEFICIARY = 'sgdts_demo_beneficiary'
 const STORAGE_KEY_DEMO_DATA = 'sgdts_demo_data_mode'
+const STORAGE_KEY_ACCESS_TOKEN = 'sgdts_access_token'
+const STORAGE_KEY_SESSION_USER = 'sgdts_session_user'
+
+type LoginResponse = { success: boolean; data: { accessToken: string; expiresAt: string; user: AuthenticatedIdentity }; message?: string }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [role, setRoleState] = useState<UserRole>(() => {
@@ -48,10 +58,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [currentBeneficiary, setCurrentBeneficiary] = useState<BeneficiaryResponse | null>(() => DEMO_BENEFICIARIES[0])
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
+  const [sessionUser, setSessionUser] = useState<AuthenticatedIdentity | null>(() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY_SESSION_USER) || 'null') as AuthenticatedIdentity | null } catch { return null }
+  })
+  const authenticated = Boolean(localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) && sessionUser)
+
+  const signIn = async (email: string, password: string) => {
+    const response = await axios.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 15000 })
+    const { accessToken, user } = response.data.data
+    localStorage.setItem(STORAGE_KEY_ACCESS_TOKEN, accessToken)
+    localStorage.setItem(STORAGE_KEY_SESSION_USER, JSON.stringify(user))
+    setSessionUser(user)
+    setOfficerIdState(user.officerId || '')
+    setRoleState(user.role === 'ADMINISTRATOR' ? 'ADMIN' : user.role === 'BENEFICIARY' ? 'BENEFICIARY' : 'OFFICER')
+    setIsDemoDataModeState(false)
+    localStorage.setItem(STORAGE_KEY_DEMO_DATA, 'false')
+    setBackendOnline(true)
+  }
+
+  const signOut = async () => {
+    const token = localStorage.getItem(STORAGE_KEY_ACCESS_TOKEN)
+    if (token) { try { await axios.post('/api/v1/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` }, timeout: 5000 }) } catch { /* Session expiry still clears the local credential. */ } }
+    localStorage.removeItem(STORAGE_KEY_ACCESS_TOKEN)
+    localStorage.removeItem(STORAGE_KEY_SESSION_USER)
+    setSessionUser(null)
+  }
 
   const checkBackendStatus = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await axios.get('/api/v1/schemes?page=0&size=1', { timeout: 2000 })
+      const res = await axios.get('/actuator/health', { timeout: 2000 })
       const isUp = res.status === 200
       setBackendOnline(isUp)
       return isUp
@@ -62,13 +97,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   useEffect(() => {
-    // Only automatically probe backend if not in demo data mode
-    if (!isDemoDataMode) {
-      checkBackendStatus()
-    }
-  }, [isDemoDataMode, checkBackendStatus])
+    // Probe Spring on every app start, even if this browser previously saved
+    // Demo mode. If the live service is ready, prefer its data automatically
+    // so a stale localStorage preference cannot hide a working backend.
+    let active = true
+    void checkBackendStatus().then((online) => {
+      if (active && online && localStorage.getItem(STORAGE_KEY_DEMO_DATA) !== 'false') {
+        setIsDemoDataModeState(false)
+        localStorage.setItem(STORAGE_KEY_DEMO_DATA, 'false')
+      }
+    })
+    return () => { active = false }
+  }, [checkBackendStatus])
 
   const setRole = (newRole: UserRole) => {
+    if (authenticated && !isDemoDataMode) return
     setRoleState(newRole)
     localStorage.setItem(STORAGE_KEY_ROLE, newRole)
   }
@@ -103,6 +146,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsDemoDataMode,
         backendOnline,
         checkBackendStatus,
+      authenticated,
+      sessionUser,
+      signIn,
+      signOut,
       }}
     >
       {children}

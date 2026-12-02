@@ -13,6 +13,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      '/actuator': { target: process.env.VITE_API_BASE_URL || 'http://localhost:8080', changeOrigin: true, secure: false },
       '/api': {
         target: process.env.VITE_API_BASE_URL || 'http://localhost:8080',
         changeOrigin: true,

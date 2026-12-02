@@ -1,0 +1,9 @@
+package com.sgdts.sgdts.audit;
+import com.sgdts.sgdts.common.*;import com.sgdts.sgdts.security.*;import lombok.RequiredArgsConstructor;import org.springframework.data.domain.PageRequest;import org.springframework.data.domain.Sort;import org.springframework.http.ResponseEntity;import org.springframework.security.access.AccessDeniedException;import org.springframework.security.core.annotation.AuthenticationPrincipal;import org.springframework.web.bind.annotation.*;import java.util.UUID;
+@RestController @RequestMapping("/api/v1/audit") @RequiredArgsConstructor
+public class OperationalAuditController{
+ private final OperationalAuditRepository repository;
+ @GetMapping("/events") public ResponseEntity<ApiResponse<PagedResponse<OperationalAuditEvent>>> all(@AuthenticationPrincipal AccountPrincipal actor,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="50")int size){requireAuditorOrAdmin(actor);if(page<0||size<1||size>100)throw new BusinessException("Invalid audit page request");return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(repository.findAllByOrderByOccurredAtDesc(PageRequest.of(page,size)))));}
+ @GetMapping("/{type}/{id}") public ResponseEntity<ApiResponse<PagedResponse<OperationalAuditEvent>>> resource(@AuthenticationPrincipal AccountPrincipal actor,@PathVariable String type,@PathVariable UUID id,@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="50")int size){requireAuditorOrAdmin(actor);if(page<0||size<1||size>100)throw new BusinessException("Invalid audit page request");return ResponseEntity.ok(ApiResponse.success(PagedResponse.from(repository.findByResourceTypeAndResourceIdOrderByOccurredAtDesc(type.toUpperCase(),id,PageRequest.of(page,size)))));}
+ private void requireAuditorOrAdmin(AccountPrincipal a){if(a==null||a.role()!=SgdtsRole.ADMINISTRATOR&&a.role()!=SgdtsRole.AUDITOR)throw new AccessDeniedException("Auditor or administrator role is required");}
+}

@@ -1,125 +1,164 @@
-import React, { useMemo, useState } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRight, BadgeCheck, Check, CheckCircle2, CircleDollarSign, ClipboardCheck, Clock3, FileCheck2, Landmark, Loader2, Plus, RefreshCw, Send, ShieldCheck } from 'lucide-react'
-import { applicationsApi } from '@/api/applications'
-import { paymentBatchesApi, type PaymentBatch, type Plan, type Stage } from '@/api/paymentBatches'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { paymentBatchesApi as api, type EligibleApplication, type PaymentBatch, type Plan, type Stage } from '@/api/paymentBatches'
+import { useAuth } from '@/context/AuthContext'
 import { Button } from '@/components/ui/Button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card'
-import { formatCurrency, formatDateTime } from '@/lib/utils'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card'
 import { useToast } from '@/components/ui/Toast'
-import { Modal } from '@/components/ui/Modal'
+import { formatCurrency, formatDateTime } from '@/lib/utils'
 
-const demoMode = () => localStorage.getItem('sgdts_demo_data_mode') !== 'false'
+type Run = (action: () => Promise<unknown>, message: string) => Promise<boolean>
+const field = 'w-full rounded border border-slate-300 p-2 text-sm'
 
-export const DisbursementTracking: React.FC = () => {
-  const client = useQueryClient()
-  const toast = useToast()
-  const [selectedStages, setSelectedStages] = useState<string[]>([])
-  const [stageInputs, setStageInputs] = useState<Record<string, {name: string; amount: string; date: string}>>({})
-  const [busy, setBusy] = useState<string | null>(null)
-  const [demoBatchStatus, setDemoBatchStatus] = useState<'READY'|'DRAFT'|'VALIDATED'|'PROCESSING'|'COMPLETED'>('READY')
-  const [demoReference, setDemoReference] = useState('')
-  const [demoDialog, setDemoDialog] = useState<'review'|'validated'|'processing'|'receipt'|null>(null)
-  const [demoProgress, setDemoProgress] = useState(0)
-  const demo = demoMode()
-  const appsQuery = useQuery({ queryKey: ['disbursement-approved-apps'], queryFn: () => applicationsApi.listApplications({ status: 'APPROVED', page: 0, size: 100 }), enabled: !demo })
-  const apps = appsQuery.data?.content ?? []
-  const planQueries = useQueries({ queries: apps.map(app => ({
-    queryKey: ['disbursement-plan', app.id], queryFn: () => paymentBatchesApi.getPlan(app.id), retry: false, refetchInterval: demo ? false : 30000,
-  })) })
-  const batchesQuery = useQuery({ queryKey: ['payment-batches'], queryFn: paymentBatchesApi.list, enabled: !demo, refetchInterval: 30000 })
-  const plans = useMemo(() => apps.map((app, i) => ({ app, plan: planQueries[i]?.data as Plan | undefined })), [apps, planQueries.map(q=>q.data?.id).join(',')])
-  const batches = batchesQuery.data ?? []
-  const readyStages = plans.flatMap(({plan}) => plan?.stages ?? []).filter(s => s.status === 'READY')
-  const totals = { sanctioned: plans.reduce((v, x) => v + Number(x.plan?.totalSanctionedAmount ?? 0), 0), disbursed: batches.reduce((v,b)=>v+b.payments.filter(p=>p.status==='SUCCESS').reduce((s,p)=>s+Number(p.amount),0),0) }
+function Pages({page, total, change}:{page:number; total:number; change:(value:number)=>void}) {
+  if (total < 2) return null
+  return <nav aria-label="Result pages" className="mt-3 flex items-center gap-3 text-sm">
+    <Button size="sm" variant="outline" disabled={!page} onClick={()=>change(page-1)}>Previous</Button>
+    Page {page+1} of {total}
+    <Button size="sm" variant="outline" disabled={page+1>=total} onClick={()=>change(page+1)}>Next</Button>
+  </nav>
+}
 
-  const refresh = async () => { await client.invalidateQueries({ queryKey: ['disbursement-approved-apps'] }); await client.invalidateQueries({ queryKey: ['disbursement-plan'] }); await client.invalidateQueries({ queryKey: ['payment-batches'] }) }
-  const perform = async (key: string, action: () => Promise<unknown>, success: string) => {
-    setBusy(key)
-    try { await action(); toast.success(success); await refresh() }
-    catch (e) { toast.error(e instanceof Error ? e.message : 'The operation could not be completed') }
-    finally { setBusy(null) }
-  }
+function Panel({title, children}:{title:string; children:ReactNode}) {
+  return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent className="space-y-3">{children}</CardContent></Card>
+}
 
-  const createDemoBatch = () => {
-    setDemoReference(`SGDTS-DBT-2026-${Date.now().toString().slice(-6)}`)
-    setDemoBatchStatus('DRAFT')
-    setDemoDialog('review')
-  }
-
-  const processDemoBatch = async () => {
-    setDemoBatchStatus('PROCESSING')
-    setDemoDialog('processing')
-    setDemoProgress(0)
-    for (const progress of [24, 51, 77, 100]) {
-      await new Promise(resolve => window.setTimeout(resolve, 650))
-      setDemoProgress(progress)
-    }
-    setDemoBatchStatus('COMPLETED')
-    setDemoDialog('receipt')
-  }
-
-  return <div className="space-y-6">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><p className="text-xs font-semibold uppercase tracking-widest text-blue-700">Finance operations</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Disbursement & payment batches</h1><p className="mt-1 text-sm text-slate-600">Manage approved grants, compliance gated stages, and payment instruction processing.</p></div>
-      {!demo && <Button variant="outline" size="sm" onClick={()=>refresh()} leftIcon={<RefreshCw className="h-4 w-4"/>}>Refresh</Button>}
-    </header>
-    <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0"/><div><strong>Payment instruction and reconciliation workspace</strong><p className="mt-1">This environment records the internal approval and payment instruction lifecycle. External bank settlement is not configured.</p></div></div>
-    {demo ? <>
-      <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
-        <Card className="overflow-hidden"><div className="bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 p-6 text-white sm:p-8"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-300">Treasury operations</p><h2 className="mt-2 text-2xl font-bold">Payment command center</h2><p className="mt-1 max-w-lg text-sm text-slate-300">Review a grant tranche, validate its controls, then follow the payment instruction through reconciliation.</p></div><div className="hidden h-14 w-14 items-center justify-center rounded-2xl border border-white/15 bg-white/10 sm:flex"><Landmark className="h-7 w-7 text-cyan-300"/></div></div><div className="mt-7 grid gap-3 sm:grid-cols-3"><DemoValue label="Beneficiary" value="Ramesh Kumar Verma"/><DemoValue label="Application" value="APP-DEMO-001 · Approved"/><DemoValue label="Release tranche" value="₹20,000 · Stage 1"/></div></div>
-          <CardContent className="p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Current batch</p><p className="mt-1 font-mono text-sm font-bold text-slate-900">{demoReference || 'Not created yet'}</p></div><DemoStatus status={demoBatchStatus}/></div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-4"><DemoMilestone label="Batch created" complete={demoBatchStatus!=='READY'}/><DemoMilestone label="Controls checked" complete={['VALIDATED','PROCESSING','COMPLETED'].includes(demoBatchStatus)}/><DemoMilestone label="Gateway response" complete={demoBatchStatus==='COMPLETED'}/><DemoMilestone label="Receipt issued" complete={demoBatchStatus==='COMPLETED'}/></div>
-            <div className="mt-6 flex flex-wrap items-center gap-3">{demoBatchStatus==='READY'&&<Button size="md" onClick={createDemoBatch} leftIcon={<Plus className="h-4 w-4"/>}>Prepare payment instruction</Button>}{demoBatchStatus==='DRAFT'&&<Button size="md" onClick={()=>setDemoDialog('review')} leftIcon={<FileCheck2 className="h-4 w-4"/>}>Review batch details</Button>}{demoBatchStatus==='VALIDATED'&&<Button size="md" onClick={()=>setDemoDialog('validated')} leftIcon={<ArrowRight className="h-4 w-4"/>}>Open processing workspace</Button>}{demoBatchStatus==='COMPLETED'&&<><Button size="md" onClick={()=>setDemoDialog('receipt')} leftIcon={<FileCheck2 className="h-4 w-4"/>}>View transaction receipt</Button><Button size="md" variant="outline" onClick={()=>{setDemoBatchStatus('READY');setDemoReference('');setDemoProgress(0)}}>Start another demo</Button></>}</div>
-          </CardContent>
-        </Card>
-        <Card><CardHeader><CardTitle>Control checklist</CardTitle><CardDescription>Pre-release checks shown in this demonstration.</CardDescription></CardHeader><CardContent className="space-y-4">{[['Application approved','Approval recorded'],['Disbursement plan','Active plan · 3 tranches'],['Compliance gate','Mandatory items verified'],['Duplicate check','No prior payment job']].map(([title,desc])=><div className="flex gap-3" key={title}><span className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-4 w-4"/></span><div><p className="text-sm font-semibold text-slate-800">{title}</p><p className="text-xs text-slate-500">{desc}</p></div></div>)}<div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-blue-900">The live Backend Mode runs these checks against application, stage, and compliance records before payment processing.</div></CardContent></Card>
-      </div>
-      <Card><CardHeader><CardTitle>Recent demo activity</CardTitle><CardDescription>Session events for the sample disbursement.</CardDescription></CardHeader><CardContent><div className="grid gap-3 sm:grid-cols-3"><ActivityItem icon={<Clock3/>} title="Stage scheduled" detail="Tranche 1 · ₹20,000"/><ActivityItem icon={<ShieldCheck/>} title="Compliance cleared" detail="All mandatory checks verified"/><ActivityItem icon={<CircleDollarSign/>} title={demoBatchStatus==='COMPLETED'?'Payment simulated':'Awaiting batch'} detail={demoBatchStatus==='COMPLETED'?'Payment service returned SUCCESS':'Create a batch to continue'}/></div></CardContent></Card>
-      <Modal isOpen={demoDialog!==null} onClose={()=>demoDialog==='processing'?undefined:setDemoDialog(null)} maxWidth="4xl" title={<span className="flex items-center gap-2"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-100 text-blue-700"><Landmark className="h-4 w-4"/></span>Payment batch workspace</span>} description="Treasury batch · Guided simulation · No external payment system is contacted">
-        {demoDialog==='review'&&<div className="space-y-5"><WorkspaceSteps current={1}/><div className="rounded-xl bg-gradient-to-r from-slate-950 to-blue-950 p-5 text-white"><p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">Batch review</p><div className="mt-3 flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm text-slate-300">Payment batch reference</p><p className="mt-1 font-mono text-lg font-bold">{demoReference}</p></div><div className="text-right"><p className="text-xs uppercase tracking-wider text-slate-300">Batch total</p><p className="text-3xl font-bold">₹20,000</p></div></div></div><div className="grid gap-4 md:grid-cols-2"><ReviewTile label="Beneficiary" value="Ramesh Kumar Verma" sub="Verified beneficiary profile"/><ReviewTile label="Grant application" value="APP-DEMO-001" sub="Approved · Solar rooftop assistance"/><ReviewTile label="Release stage" value="Stage 1 of 3 · Installation milestone" sub="Compliance gate: cleared"/><ReviewTile label="Payment rail" value="Internal DBT instruction" sub="Simulated transaction · No bank transfer"/></div><div className="rounded-lg border border-slate-200 p-4"><p className="text-sm font-semibold text-slate-900">Before processing</p><p className="mt-1 text-xs leading-relaxed text-slate-600">The batch will be checked for approval, stage readiness, compliance, amount validity, and duplicate payment protection. You can review the result before starting the simulation.</p></div><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setDemoDialog(null)}>Close</Button><Button onClick={()=>{setDemoBatchStatus('VALIDATED');setDemoDialog('validated')}} leftIcon={<ClipboardCheck className="h-4 w-4"/>}>Validate batch</Button></div></div>}
-        {demoDialog==='validated'&&<div className="space-y-5"><WorkspaceSteps current={2}/><div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5"><div className="flex gap-3"><BadgeCheck className="h-6 w-6 shrink-0 text-emerald-700"/><div><h3 className="font-bold text-emerald-950">All batch controls passed</h3><p className="mt-1 text-sm text-emerald-800">1 payment job validated · ₹20,000 total · no duplicate stage found</p></div></div></div><div className="grid gap-3 sm:grid-cols-3"><ReviewTile label="Jobs ready" value="1 payment" sub="Queued for processing"/><ReviewTile label="Amount" value="₹20,000" sub="Grant release instruction"/><ReviewTile label="Gateway" value="Internal DBT instruction" sub="Sandbox behavior only"/></div><div className="flex justify-end gap-2"><Button variant="outline" onClick={()=>setDemoDialog('review')}>Back to review</Button><Button onClick={processDemoBatch} leftIcon={<Send className="h-4 w-4"/>}>Process payment instruction</Button></div></div>}
-        {demoDialog==='processing'&&<div className="mx-auto max-w-xl space-y-6 py-4"><WorkspaceSteps current={3}/><div className="text-center"><span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 text-blue-700"><Loader2 className="h-8 w-8 animate-spin"/></span><h3 className="mt-4 text-xl font-bold text-slate-900">Processing payment instruction</h3><p className="mt-1 text-sm text-slate-500">The payment service is returning a sandbox response.</p></div><div><div className="mb-2 flex justify-between text-xs font-semibold text-slate-600"><span>Payment job progress</span><span>{demoProgress}%</span></div><div className="h-2.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-cyan-400 transition-all duration-500" style={{width:`${demoProgress}%`}}/></div></div><div className="space-y-3">{['Batch accepted by payment service','Beneficiary and amount verified','Internal transaction reference issued'].map((step,i)=><div key={step} className="flex items-center gap-3 text-sm"><span className={`flex h-6 w-6 items-center justify-center rounded-full ${demoProgress >= [24,51,77][i]?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-400'}`}>{demoProgress >= [24,51,77][i]?<Check className="h-4 w-4"/>:<span className="h-1.5 w-1.5 rounded-full bg-current"/>}</span><span className={demoProgress >= [24,51,77][i]?'text-slate-800':'text-slate-400'}>{step}</span></div>)}</div><p className="text-center text-[11px] font-medium uppercase tracking-wider text-slate-400">Demonstration only · no real payment is being made</p></div>}
-        {demoDialog==='receipt'&&<div className="space-y-5"><WorkspaceSteps current={4}/><div className="overflow-hidden rounded-xl border border-emerald-200"><div className="bg-emerald-700 px-5 py-5 text-white"><div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15"><CheckCircle2 className="h-7 w-7"/></span><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-100">Payment service response</p><h3 className="text-xl font-bold">Payment instruction completed</h3></div></div></div><div className="grid gap-4 p-5 sm:grid-cols-2"><ReceiptValue label="Transaction reference" value={demoReference}/><ReceiptValue label="Payment amount" value="₹20,000.00"/><ReceiptValue label="Beneficiary" value="Ramesh Kumar Verma"/><ReceiptValue label="Application / tranche" value="APP-DEMO-001 · Stage 1"/><ReceiptValue label="Gateway" value="Internal DBT instruction"/><ReceiptValue label="Processed at" value={new Date().toLocaleString('en-IN')}/></div><div className="border-t border-emerald-100 bg-emerald-50 px-5 py-3 text-xs font-semibold text-emerald-900">INTERNAL RECORD · This confirms workflow completion only. External settlement is not configured.</div></div><div className="flex justify-between gap-2"><Button variant="outline" onClick={()=>setDemoDialog(null)}>Close receipt</Button><Button onClick={()=>setDemoDialog(null)}>Done</Button></div></div>}
-      </Modal>
-    </> : <>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Metric title="Approved applications" value={String(apps.length)} icon={<ShieldCheck/>}/><Metric title="Planned sanctioned" value={formatCurrency(totals.sanctioned)} icon={<CircleDollarSign/>}/><Metric title="Recorded internal releases" value={formatCurrency(totals.disbursed)} icon={<CheckCircle2/>}/>
-      </div>
-      {appsQuery.isLoading ? <div className="flex items-center gap-2 p-8 text-slate-500"><Loader2 className="h-4 w-4 animate-spin"/>Loading approved applications…</div> : appsQuery.isError ? <ErrorCard message="Could not load approved applications from the backend."/> : <Card>
-        <CardHeader><CardTitle>Approved applications</CardTitle><CardDescription>Create a plan, divide the sanctioned amount into stages, and prepare stages after compliance is verified.</CardDescription></CardHeader>
-        <CardContent className="space-y-4">{apps.length === 0 ? <p className="py-6 text-center text-sm text-slate-500">No approved applications are available.</p> : plans.map(({app,plan}) => <ApplicationPlan key={app.id} app={app} plan={plan} busy={busy} inputs={stageInputs[app.id] ?? {name:'',amount:'',date:''}} setInputs={v=>setStageInputs(old=>({...old,[app.id]:v}))} run={perform} refresh={refresh}/>)}</CardContent>
-      </Card>}
-      <Card><CardHeader className="flex flex-row items-center justify-between"><div><CardTitle>Ready stages</CardTitle><CardDescription>Select stages to group into a payment batch.</CardDescription></div><Button size="sm" disabled={!selectedStages.length || !!busy} leftIcon={<Plus className="h-4 w-4"/>} onClick={()=>perform('create-batch',async()=>{const result=await paymentBatchesApi.create(selectedStages);setSelectedStages([]);return result},'Simulated payment batch created')}>Create batch ({selectedStages.length})</Button></CardHeader>
-        <CardContent>{readyStages.length ? <div className="divide-y">{readyStages.map((stage:Stage)=><label key={stage.id} className="flex cursor-pointer items-center gap-3 py-3 text-sm"><input type="checkbox" checked={selectedStages.includes(stage.id)} onChange={e=>setSelectedStages(s=>e.target.checked?[...s,stage.id]:s.filter(x=>x!==stage.id))}/><span className="flex-1">{stage.stageName} · {stage.id.slice(0,8)}</span><strong>{formatCurrency(stage.amount)}</strong></label>)}</div> : <p className="py-5 text-sm text-slate-500">No stages are READY. Plan stages and compliance must be prepared first.</p>}</CardContent></Card>
-      <Card><CardHeader><CardTitle>Payment batches</CardTitle><CardDescription>Batch history and internal transaction references.</CardDescription></CardHeader><CardContent>{batchesQuery.isLoading?<p className="text-sm text-slate-500">Loading batches…</p>:batches.length===0?<p className="py-5 text-sm text-slate-500">No payment batches have been created.</p>:<div className="space-y-3">{batches.map(batch=><BatchCard key={batch.id} batch={batch} busy={busy} run={perform}/>)}</div>}</CardContent></Card>
-    </>}
+export function DisbursementTracking() {
+  const { isDemoDataMode, sessionUser } = useAuth()
+  return <div className="space-y-5">
+    <header><h1 className="text-2xl font-bold">Internal Simulated Payment Processing</h1>
+      <p className="mt-1 text-sm text-slate-600">Schedule sanctioned tranches, check compliance, and record internal releases. No funds are transferred.</p></header>
+    {isDemoDataMode ? <Panel title="Payment workspace"><p>Switch to backend mode and sign in as a finance officer to process a payment batch.</p></Panel> :
+      <Workspace key={sessionUser?.id} finance={sessionUser?.role==='FINANCE_OFFICER'} identity={sessionUser?.id ?? ''}/>}
   </div>
 }
 
-function Metric({title,value,icon}:{title:string;value:string;icon:React.ReactNode}){return <Card><CardContent className="flex items-center justify-between p-5"><div><p className="text-xs font-semibold uppercase text-slate-500">{title}</p><p className="mt-1 text-xl font-bold text-slate-900">{value}</p></div><span className="text-blue-700">{icon}</span></CardContent></Card>}
-function ErrorCard({message}:{message:string}){return <Card><CardContent className="p-5 text-sm text-rose-700">{message}</CardContent></Card>}
-function DemoValue({label,value}:{label:string;value:string}){return <div className="rounded-lg border border-white/10 bg-white/5 p-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p><p className="mt-1 text-sm font-semibold text-white">{value}</p></div>}
-function DemoStatus({status}:{status:string}){const complete=status==='COMPLETED',working=status==='PROCESSING';return <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ${complete?'bg-emerald-100 text-emerald-800':working?'bg-blue-100 text-blue-800':'bg-amber-100 text-amber-800'}`}>{complete?<CheckCircle2 className="h-3.5 w-3.5"/>:working?<Loader2 className="h-3.5 w-3.5 animate-spin"/>:<Clock3 className="h-3.5 w-3.5"/>}{status.replace('_',' ')}</span>}
-function DemoMilestone({label,complete}:{label:string;complete:boolean}){return <div className="flex items-center gap-2"><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${complete?'bg-emerald-100 text-emerald-700':'bg-slate-100 text-slate-400'}`}>{complete?<Check className="h-3.5 w-3.5"/>:<span className="h-1.5 w-1.5 rounded-full bg-current"/>}</span><span className={`text-xs font-medium ${complete?'text-slate-800':'text-slate-400'}`}>{label}</span></div>}
-function ActivityItem({icon,title,detail}:{icon:React.ReactNode;title:string;detail:string}){return <div className="flex items-center gap-3 rounded-lg border border-slate-100 p-3"><span className="text-blue-700">{icon}</span><div><p className="text-sm font-semibold text-slate-800">{title}</p><p className="text-xs text-slate-500">{detail}</p></div></div>}
-function WorkspaceSteps({current}:{current:number}){const steps=['Review','Validate','Process','Receipt'];return <div className="flex items-center">{steps.map((label,i)=>{const n=i+1,done=n<current,active=n===current;return <React.Fragment key={label}><div className="flex min-w-0 flex-col items-center gap-1.5"><span className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${done?'bg-emerald-100 text-emerald-700':active?'bg-blue-700 text-white':'bg-slate-100 text-slate-400'}`}>{done?<Check className="h-4 w-4"/>:n}</span><span className={`text-[10px] font-semibold sm:text-xs ${active?'text-blue-800':done?'text-emerald-800':'text-slate-400'}`}>{label}</span></div>{i<steps.length-1&&<div className={`mx-2 mb-5 h-px flex-1 sm:mx-4 ${done?'bg-emerald-300':'bg-slate-200'}`}/>}</React.Fragment>})}</div>}
-function ReviewTile({label,value,sub}:{label:string;value:string;sub:string}){return <div className="rounded-lg border border-slate-200 p-3.5"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</p><p className="mt-1 text-sm font-bold text-slate-900">{value}</p><p className="mt-0.5 text-xs text-slate-500">{sub}</p></div>}
-function ReceiptValue({label,value}:{label:string;value:string}){return <div><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{label}</p><p className="mt-1 break-all font-mono text-sm font-semibold text-slate-900">{value}</p></div>}
-
-function ApplicationPlan({app,plan,busy,inputs,setInputs,run,refresh}:{app:any;plan?:Plan;busy:string|null;inputs:{name:string;amount:string;date:string};setInputs:(x:{name:string;amount:string;date:string})=>void;run:(key:string,action:()=>Promise<unknown>,success:string)=>Promise<void>;refresh:()=>Promise<void>}){
- const [expanded,setExpanded]=useState(false)
- const [showSupplemental,setShowSupplemental]=useState(false)
- const nextStage=plan?.stages?.find(stage=>stage.status==='SCHEDULED')
- return <div className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-slate-900">{app.referenceNumber}</p><p className="text-xs text-slate-500">Application {app.id.slice(0,8)} · sanctioned {formatCurrency(app.requestedAmount)}</p></div>{!plan?<Button size="sm" disabled={!!busy} isLoading={busy===`plan-${app.id}`} onClick={()=>run(`plan-${app.id}`,()=>paymentBatchesApi.createPlan(app.id),'Draft disbursement plan created')}>Create plan</Button>:<div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium">{plan.planStatus}</span>{plan.planStatus==='ACTIVE'&&nextStage&&<Button size="sm" disabled={!!busy} isLoading={busy===`prepare-${nextStage.id}`} leftIcon={<ArrowRight className="h-4 w-4"/>} onClick={()=>run(`prepare-${nextStage.id}`,()=>paymentBatchesApi.prepareStage(nextStage.id),'Next tranche passed compliance checks and is READY')}>Prepare next tranche</Button>}{plan.planStatus==='COMPLETED'&&<Button size="sm" variant="outline" onClick={()=>{setExpanded(true);setShowSupplemental(v=>!v)}}>{showSupplemental?'Close sanction form':'Create next disbursement'}</Button>}<Button size="sm" variant="outline" onClick={()=>setExpanded(v=>!v)}>{expanded?'Hide':'Manage stages'}</Button></div>}</div>
- {plan&&showSupplemental&&<form className="mt-4 grid gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();const form=new FormData(e.currentTarget);await run(`supplemental-${plan.id}`,()=>paymentBatchesApi.createNextDisbursement(plan.id,{sanctionReference:String(form.get('reference')),amount:Number(form.get('amount')),reason:String(form.get('reason')),approvedBy:String(form.get('approvedBy'))}),'Supplementary sanction recorded; next tranche is scheduled');setShowSupplemental(false)}}><div className="sm:col-span-2"><p className="text-sm font-bold text-amber-950">Record an approved supplementary sanction</p><p className="mt-1 text-xs text-amber-900">A new tranche is added only against a separately approved sanction order. This action increases the plan authorization and is recorded with the approving officer.</p></div><input name="reference" required className="rounded border border-amber-300 bg-white p-2 text-sm" placeholder="Sanction order reference"/><input name="amount" required type="number" min="0.01" step="0.01" className="rounded border border-amber-300 bg-white p-2 text-sm" placeholder="Additional approved amount ₹"/><input name="approvedBy" required className="rounded border border-amber-300 bg-white p-2 text-sm" placeholder="Approving officer / authority"/><textarea name="reason" required className="rounded border border-amber-300 bg-white p-2 text-sm" placeholder="Reason / order details"/><div className="sm:col-span-2 flex justify-end"><Button size="sm" disabled={!!busy} isLoading={busy===`supplemental-${plan.id}`} leftIcon={<Plus className="h-4 w-4"/>}>Record sanction and create tranche</Button></div></form>}
- {plan&&expanded&&<div className="mt-4 space-y-3">{plan.stages?.map(stage=><div key={stage.id} className="flex flex-wrap items-center gap-3 rounded-md bg-slate-50 p-3 text-sm"><span className="flex-1">{stage.stageName} · {formatCurrency(stage.amount)}</span><span className="text-xs font-semibold">{stage.status}</span>{stage.status==='SCHEDULED'&&plan.planStatus==='ACTIVE'&&<Button size="sm" variant="outline" disabled={!!busy} onClick={()=>run(`prepare-${stage.id}`,()=>paymentBatchesApi.prepareStage(stage.id),'Compliance passed; stage is READY')}>Prepare</Button>}</div>)}
- {plan.planStatus==='DRAFT'&&<div className="flex justify-end"><Button size="sm" disabled={!!busy} onClick={()=>run(`activate-${plan.id}`,()=>paymentBatchesApi.activatePlan(plan.id),'Plan activated')}>Activate plan</Button></div>}
- {plan.planStatus==='DRAFT'&&<form className="grid gap-2 border-t pt-3 sm:grid-cols-4" onSubmit={async e=>{e.preventDefault();await run(`stage-${app.id}`,()=>paymentBatchesApi.addStage(plan.id,(plan.stages?.length??0)+1,inputs.name,Number(inputs.amount),inputs.date||undefined),'Stage added');setInputs({name:'',amount:'',date:''});await refresh()}}><input className="rounded border p-2 text-sm" required placeholder="Stage name" value={inputs.name} onChange={e=>setInputs({...inputs,name:e.target.value})}/><input className="rounded border p-2 text-sm" required type="number" min="0.01" step="0.01" placeholder="Amount ₹" value={inputs.amount} onChange={e=>setInputs({...inputs,amount:e.target.value})}/><input className="rounded border p-2 text-sm" type="date" value={inputs.date} onChange={e=>setInputs({...inputs,date:e.target.value})}/><Button size="sm" disabled={!!busy} isLoading={busy===`stage-${app.id}`} leftIcon={<Plus className="h-4 w-4"/>}>Add stage</Button></form>}
- <p className="text-xs text-slate-500">Plan total must match the approved amount. Stage preparation is blocked until mandatory compliance is complete.</p></div>}
- </div>
+function Workspace({finance,identity}:{finance:boolean;identity:string}) {
+  const [appPage,setApps]=useState(0), [readyPage,setReady]=useState(0), [batchPage,setBatches]=useState(0)
+  const [selected,setSelected]=useState<string[]>([])
+  const [busy,setBusy]=useState(false)
+  const client=useQueryClient(), toast=useToast()
+  const prefix=['internal-payments',identity]
+  const apps=useQuery({queryKey:[...prefix,'eligible',appPage],queryFn:()=>api.eligible(appPage),refetchInterval:30000})
+  const ready=useQuery({queryKey:[...prefix,'ready',readyPage],queryFn:()=>api.ready(readyPage),refetchInterval:30000})
+  const batches=useQuery({queryKey:[...prefix,'batches',batchPage],queryFn:()=>api.batchPage(batchPage),refetchInterval:30000})
+  const run:Run=async(action,message)=>{
+    setBusy(true)
+    try {
+      const result=await action()
+      if (result && typeof result==='object' && 'failedPayments' in result && Number(result.failedPayments)>0)
+        toast.error(`Batch recorded with ${result.failedPayments} failed payment(s). Review the job results.`)
+      else toast.success(message)
+      await client.invalidateQueries({queryKey:prefix})
+      return true
+    } catch(e) { toast.error(e instanceof Error?e.message:'Payment operation failed'); return false }
+    finally { setBusy(false) }
+  }
+  return <>
+    <Panel title="Finance-validated applications">
+      {apps.isPending?'Loading applications…':apps.isError?<p role="alert">{apps.error.message}</p>:<>
+        {!apps.data.content.length && <p>No finance-validated applications are available to this account.</p>}
+        {apps.data.content.map(app=><ApplicationPlan key={app.id} app={app} identity={identity} finance={finance} busy={busy} run={run}/>)}
+        <Pages page={appPage} total={apps.data.totalPages} change={setApps}/>
+      </>}
+    </Panel>
+    <Panel title="Ready stages">
+      {ready.isPending?'Checking ready stages…':ready.isError?<p role="alert">{ready.error.message}</p>:<>
+        {!ready.data.content.length && <p>No unbatched stages are ready for payment.</p>}
+        {ready.data.content.map(s=><label key={s.id} className="flex items-center gap-3 border-b py-2 text-sm">
+          {finance&&<input type="checkbox" disabled={busy} checked={selected.includes(s.id)} onChange={e=>setSelected(e.target.checked?[...selected,s.id]:selected.filter(x=>x!==s.id))}/>}
+          <span className="flex-1">{s.stageName} · {s.id.slice(0,8)}</span>{formatCurrency(s.amount)}
+        </label>)}
+        {finance&&<Button size="sm" disabled={busy||!selected.length} onClick={async()=>{
+          if(await run(()=>api.create(selected),'Payment batch created')) {setSelected([]);setBatches(0);setReady(0)}
+        }}>Create batch ({selected.length})</Button>}
+        <Pages page={readyPage} total={ready.data.totalPages} change={p=>{setSelected([]);setReady(p)}}/>
+      </>}
+    </Panel>
+    <Panel title="Payment batch history">
+      {batches.isPending?'Loading batches…':batches.isError?<p role="alert">{batches.error.message}</p>:<>
+        {!batches.data.content.length && <p>No payment batches have been created.</p>}
+        {batches.data.content.map(b=><Batch key={b.id} batch={b} busy={busy} finance={finance} run={run}/>)}
+        <Pages page={batchPage} total={batches.data.totalPages} change={setBatches}/>
+      </>}
+    </Panel>
+  </>
 }
 
-function BatchCard({batch,busy,run}:{batch:PaymentBatch;busy:string|null;run:(key:string,action:()=>Promise<unknown>,success:string)=>Promise<void>}){return <div className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><p className="font-mono text-sm font-semibold">{batch.batchReference}</p><p className="text-xs text-slate-500">{batch.paymentCount} payments · {formatCurrency(batch.totalAmount)} · {batch.status} · {formatDateTime(batch.createdAt)}</p></div>{batch.status==='DRAFT'&&<Button size="sm" variant="outline" disabled={!!busy} isLoading={busy===`validate-${batch.id}`} leftIcon={<ClipboardCheck className="h-4 w-4"/>} onClick={()=>run(`validate-${batch.id}`,()=>paymentBatchesApi.validate(batch.id),'Batch validated')}>Validate</Button>}{batch.status==='VALIDATED'&&<Button size="sm" disabled={!!busy} isLoading={busy===`process-${batch.id}`} leftIcon={<Send className="h-4 w-4"/>} onClick={()=>run(`process-${batch.id}`,()=>paymentBatchesApi.process(batch.id),'Payment instruction processing completed')}>Process payment instructions</Button>}</div>
- <div className="mt-3 space-y-2">{batch.payments.map(p=><div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-xs"><span className="font-medium">{p.status}</span><span>{formatCurrency(p.amount)}</span><span>Stage {p.stageId.slice(0,8)}</span>{p.transactionReference&&<span className="font-mono text-emerald-700">INTERNAL · {p.transactionReference}</span>}{p.status==='FAILED'&&<Button size="sm" variant="outline" disabled={!!busy} onClick={()=>run(`retry-${p.id}`,()=>paymentBatchesApi.retry(p.id),'Failed payment queued for retry')}>Retry payment</Button>}{p.gatewayMessage&&<span className="basis-full text-slate-500">{p.gatewayMessage}</span>}</div>)}</div>
- </div>}
+interface Controls { finance:boolean; busy:boolean; run:Run }
+function ApplicationPlan({app,identity,finance,busy,run}:Controls & {app:EligibleApplication;identity:string}) {
+  const [open,setOpen]=useState(false)
+  const query=useQuery({queryKey:['internal-payments',identity,'plan',app.id],queryFn:()=>api.getPlan(app.id),enabled:open,refetchInterval:open?30000:false})
+  return <section className="rounded-lg border p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><strong>{app.beneficiaryName}</strong>
+      <p className="text-sm text-slate-600">{app.referenceNumber} · Sanctioned {formatCurrency(app.sanctionedAmount)}</p></div>
+      <Button size="sm" variant="outline" onClick={()=>setOpen(!open)}>{open?'Close plan':'View plan'}</Button></div>
+    {open && <div className="mt-3">{query.isPending?'Loading plan…':query.isError?<p role="alert">{query.error.message}</p>:
+      !query.data ? finance?<Button size="sm" disabled={busy} onClick={()=>run(()=>api.createPlan(app.id),'Draft plan created')}>Create plan</Button>:<p>No plan has been created.</p>:
+        <Schedule plan={query.data} identity={identity} finance={finance} busy={busy} run={run}/>}</div>}
+  </section>
+}
+
+function Schedule({plan,identity,finance,busy,run}:Controls & {plan:Plan;identity:string}) {
+  const [edit,setEdit]=useState<Stage|null>(null)
+  const [history,setHistory]=useState<string|null>(null), [page,setPage]=useState(0)
+  const log=useQuery({queryKey:['internal-payments',identity,'history',history,page],queryFn:()=>api.stageHistory(history!,page),enabled:!!history})
+  const stages=plan.stages??[], draft=plan.planStatus==='DRAFT'
+  async function save(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form=e.currentTarget, data=new FormData(form)
+    const name=String(data.get('name')).trim(), amount=String(data.get('amount')), date=String(data.get('date'))
+    const action=edit?()=>api.editStage(edit.id,name,amount,date):()=>api.addStage(plan.id,Math.max(0,...stages.map(s=>s.stageNumber))+1,name,amount,date)
+    if(await run(action,edit?'Stage updated':'Stage added')) {form.reset();setEdit(null)}
+  }
+  return <div className="space-y-3">
+    <p className="text-sm"><strong>{plan.planStatus}</strong> · {formatCurrency(plan.totalSanctionedAmount)} sanctioned</p>
+    {stages.map(s=><div key={s.id} className="flex flex-wrap items-center gap-2 rounded bg-slate-50 p-3 text-sm">
+      <span className="flex-1">{s.stageNumber}. {s.stageName} · {formatCurrency(s.amount)} · {s.scheduledDate??'Date required'}</span>
+      <strong>{s.status}</strong>
+      <Button size="sm" variant="outline" onClick={()=>{setHistory(history===s.id?null:s.id);setPage(0)}}>History</Button>
+      {finance && s.status==='SCHEDULED' && <>
+        <Button size="sm" variant="outline" disabled={busy} onClick={()=>setEdit(s)}>Edit</Button>
+        {draft?<Button size="sm" variant="outline" disabled={busy} onClick={async()=>{
+          if(window.confirm(`Cancel tranche ${s.stageNumber}?`) && await run(()=>api.cancelStage(s.id),'Stage cancelled'))setEdit(null)
+        }}>Cancel stage</Button>:plan.planStatus==='ACTIVE'&&<Button size="sm" disabled={busy} onClick={()=>run(()=>api.prepareStage(s.id),'Compliance cleared. Stage is ready.')}>Check compliance & prepare</Button>}
+      </>}
+    </div>)}
+    {history&&<div className="rounded border p-3 text-sm"><strong>Stage history · {stages.find(s=>s.id===history)?.stageName}</strong>
+      {log.isPending?<p>Loading history…</p>:log.isError?<p role="alert">{log.error.message}</p>:<>
+        {!log.data.content.length&&<p>No audit events recorded for this stage.</p>}
+        {log.data.content.map((event,i)=><p key={i}>{formatDateTime(event.occurredAt)} · {event.action} · {event.outcome} · {event.actorId} {event.reason}</p>)}
+        <Pages page={page} total={log.data.totalPages} change={setPage}/>
+      </>}
+    </div>}
+    {finance&&(draft||edit)&&<form key={edit?.id??'new'} className="grid gap-2 sm:grid-cols-4" onSubmit={save}>
+      <label className="text-xs">Stage name<input name="name" required className={field} readOnly={!draft} defaultValue={edit?.stageName}/></label>
+      <label className="text-xs">Amount (₹)<input name="amount" required type="number" min="0.01" step="0.01" readOnly={!draft} className={field} defaultValue={edit?.amount}/></label>
+      <label className="text-xs">Scheduled date<input name="date" required type="date" className={field} defaultValue={edit?.scheduledDate}/></label>
+      <Button size="sm" disabled={busy}>{edit?'Save changes':'Add stage'}</Button>
+      {edit&&<Button type="button" size="sm" variant="outline" onClick={()=>setEdit(null)}>Discard changes</Button>}
+    </form>}
+    {finance&&draft&&<Button size="sm" disabled={busy||!stages.some(s=>s.status!=='CANCELLED')} onClick={()=>{
+      if(window.confirm('Activate this schedule and lock the tranche amounts?')) void run(()=>api.activatePlan(plan.id),'Plan activated')
+    }}>Activate plan</Button>}
+  </div>
+}
+
+function Batch({batch,busy,finance,run}:Controls & {batch:PaymentBatch}) {
+  return <article className="space-y-2 rounded-lg border p-4 text-sm">
+    <strong className="break-all">{batch.batchReference}</strong>
+    <p>{batch.status.replaceAll('_',' ')} · {batch.paymentCount} jobs · {formatCurrency(batch.totalAmount)} · {formatDateTime(batch.createdAt)}</p>
+    <p>Successful {batch.successfulPayments} ({formatCurrency(batch.successfulAmount??0)}) · Failed {batch.failedPayments} ({formatCurrency(batch.failedAmount??0)})</p>
+    {finance&&batch.status==='DRAFT'&&<Button size="sm" disabled={busy} onClick={()=>run(()=>api.validate(batch.id),'Batch validated')}>Validate batch</Button>}
+    {finance&&batch.status==='VALIDATED'&&<Button size="sm" disabled={busy} onClick={()=>{
+      if(window.confirm(`Process this simulated batch of ${formatCurrency(batch.totalAmount)}?`)) void run(()=>api.process(batch.id),'Internal processing completed')
+    }}>Process simulated batch</Button>}
+    {batch.payments.map(job=><div key={job.id} className="border-t py-2"><strong>{job.status}</strong> · {formatCurrency(job.amount)} · Tranche {job.stageId.slice(0,8)} · Attempts {job.attemptCount}
+      {job.transactionReference&&<p className="break-all font-mono">{job.transactionReference}</p>}
+      {job.gatewayMessage&&<p>{job.gatewayMessage}</p>}
+      {finance&&job.status==='FAILED'&&<Button size="sm" disabled={busy} onClick={()=>{
+        if(window.confirm('Retry this failed internal payment?')) void run(()=>api.retry(job.id),'Payment retry processed')
+      }}>Retry payment</Button>}
+    </div>)}
+  </article>
+}

@@ -8,10 +8,19 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 @Repository
 public interface ApplicationRepository extends JpaRepository<GrantApplication, UUID> {
 
+    @Query("""
+        select a from GrantApplication a where a.status=com.sgdts.sgdts.application.ApplicationStatus.APPROVED
+        and exists(select w.id from VerificationWorkflow w where w.applicationId=a.id and w.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED
+          and w.finalDecision=com.sgdts.sgdts.verification.Decision.APPROVE)
+        and not exists(select o.id from SanctionOrder o where o.applicationId=a.id and (o.recordedAt is null or o.validatedAt is not null))
+        """)
+    Page<GrantApplication> historicalSanctionCases(Pageable pageable);
     Optional<GrantApplication> findByReferenceNumber(String referenceNumber);
 
     Page<GrantApplication> findByBeneficiaryId(UUID beneficiaryId, Pageable pageable);
@@ -19,6 +28,10 @@ public interface ApplicationRepository extends JpaRepository<GrantApplication, U
     Page<GrantApplication> findBySchemeId(UUID schemeId, Pageable pageable);
 
     Page<GrantApplication> findByStatus(ApplicationStatus status, Pageable pageable);
+
+    @Query("select a from GrantApplication a where a.id in :ids and (:schemeId is null or a.schemeId=:schemeId) and (:status is null or a.status=:status)")
+    Page<GrantApplication> findScoped(@Param("ids") List<UUID> ids, @Param("schemeId") UUID schemeId,
+                                      @Param("status") ApplicationStatus status, Pageable pageable);
 
     boolean existsByBeneficiaryIdAndSchemeIdAndStatusIn(
             UUID beneficiaryId, UUID schemeId, List<ApplicationStatus> statuses);

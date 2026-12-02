@@ -19,7 +19,7 @@ public class ComplianceScheduler {
         try {
             int overdueCount = complianceService.checkAndProcessOverdue();
             int reminderCount = complianceReminderService.processReminders();
-            log.info("Compliance scheduler finished: {} overdue processed, {} reminders sent", overdueCount, reminderCount);
+            log.info("Compliance scheduler finished: {} overdue processed, {} in-app reminders queued", overdueCount, reminderCount);
         } catch (Exception e) {
             log.error("Error during compliance scheduler execution: {}", e.getMessage(), e);
         }

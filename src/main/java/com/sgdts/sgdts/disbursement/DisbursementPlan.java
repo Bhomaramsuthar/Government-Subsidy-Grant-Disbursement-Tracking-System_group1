@@ -42,6 +42,8 @@ public class DisbursementPlan {
     private String createdBy;
 
     private String updatedBy;
+    private LocalDateTime activatedAt;
+    private LocalDateTime completedAt;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;

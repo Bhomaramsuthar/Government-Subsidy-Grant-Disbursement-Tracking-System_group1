@@ -15,9 +15,18 @@ public class BeneficiaryNotificationService {
   }
   repository.save(BeneficiaryNotification.builder().applicationId(app.getId()).beneficiaryId(beneficiary.getId()).recipientPhone(beneficiary.getPhone()).templateCode(code).messageBody(body).status(NotificationStatus.QUEUED).build());
  }
+ public void queueComplianceNotice(UUID applicationId, UUID beneficiaryId, String status) {
+     var beneficiary = beneficiaries.getBeneficiary(beneficiaryId);
+     repository.save(BeneficiaryNotification.builder().applicationId(applicationId).beneficiaryId(beneficiaryId)
+             .recipientPhone(beneficiary.getPhone()).templateCode("COMPLIANCE_" + status)
+             .messageBody("Your compliance review is complete. Sign in to view the decision and officer remarks.")
+             .status(NotificationStatus.QUEUED).build());
+ }
+
  @Transactional(readOnly=true) public List<BeneficiaryNotification> list(UUID applicationId){
   if(applicationId!=null) return repository.findByApplicationIdOrderByCreatedAtDesc(applicationId);
   return repository.findAllByOrderByCreatedAtDesc();
  }
+ @Transactional(readOnly=true) public List<BeneficiaryNotification> listForBeneficiary(UUID beneficiaryId){return repository.findByBeneficiaryIdOrderByCreatedAtDesc(beneficiaryId);}
  @Transactional(readOnly=true) public BeneficiaryNotification get(UUID id){return repository.findById(id).orElseThrow(()->new NotFoundException("BeneficiaryNotification",id));}
 }

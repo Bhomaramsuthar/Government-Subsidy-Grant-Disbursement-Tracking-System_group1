@@ -14,6 +14,7 @@ public class TaskResponse {
 
     private UUID id;
     private UUID workflowId;
+    private boolean historicalOrderReview;
     private UUID applicationId;
     private VerificationStage stage;
     private TaskStatus status;
@@ -32,6 +33,7 @@ public class TaskResponse {
         return TaskResponse.builder()
                 .id(task.getId())
                 .workflowId(task.getWorkflowId())
+                .historicalOrderReview(task.isHistoricalOrderReview())
                 .applicationId(task.getApplicationId())
                 .stage(task.getStage())
                 .status(task.getStatus())

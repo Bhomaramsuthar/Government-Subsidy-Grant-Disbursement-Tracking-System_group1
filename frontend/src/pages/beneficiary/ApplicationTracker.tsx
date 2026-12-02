@@ -7,6 +7,7 @@ import { eligibilityApi } from '@/api/eligibility'
 import { verificationApi } from '@/api/verification'
 import { complianceApi } from '@/api/compliance'
 import { applicationDocumentsApi } from '@/api/applicationDocuments'
+import { notificationsApi } from '@/api/notifications'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
@@ -71,8 +72,17 @@ export const ApplicationTracker: React.FC = () => {
     queryFn: () => complianceApi.listByApplication(id!),
     enabled: Boolean(id && app),
   })
+  const { data: reminderInbox = [], isLoading: remindersLoading } = useQuery({
+    queryKey: ['beneficiary-reminders', id],
+    queryFn: () => notificationsApi.list(id!),
+    enabled: Boolean(id && app && role === 'BENEFICIARY'),
+    refetchInterval: 60000,
+  })
   const complianceMutation = useMutation({
-    mutationFn: ({ requirementId, notes }: { requirementId: string; notes: string }) => complianceApi.submit(requirementId, app!.beneficiaryId, notes),
+    mutationFn: async ({ requirementId, notes, file, category }: { requirementId: string; notes: string; file?:File; category?:string }) => {
+      const uploaded=file?await applicationDocumentsApi.upload(id!,app!.beneficiaryId,file,category||'Compliance evidence',notes):undefined
+      return complianceApi.submit(requirementId,notes,uploaded?.id)
+    },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['application-compliance', id] }); success('Supporting information submitted for review', 'Submission received') },
     onError: (err: Error) => error(err.message, 'Submission failed'),
   })
@@ -196,13 +206,18 @@ export const ApplicationTracker: React.FC = () => {
         </CardContent>
       </Card>
 
+      {role === 'BENEFICIARY' && <Card>
+        <CardHeader><CardTitle className="text-sm">Compliance reminder inbox</CardTitle><CardDescription className="text-xs">Persistent notifications for this application. Delivery status reflects the recorded channel.</CardDescription></CardHeader>
+        <CardContent>{remindersLoading?<LoadingSpinner size="sm"/>:reminderInbox.length?<div className="divide-y">{reminderInbox.map(n=><div key={n.id} className="py-3"><div className="flex flex-wrap justify-between gap-2"><p className="text-sm font-semibold">{n.templateCode.replace('COMPLIANCE_','').replaceAll('_',' ')}</p><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold">{n.status}</span></div><p className="mt-1 text-sm text-slate-700">{n.messageBody}</p><p className="mt-1 text-xs text-slate-500">Created {formatDateTime(n.createdAt)}{n.failureReason?` · ${n.failureReason}`:''}</p></div>)}</div>:<p className="py-4 text-sm text-slate-500">No compliance reminders for this application yet.</p>}</CardContent>
+      </Card>}
+
       {role === 'BENEFICIARY' && complianceItems.length > 0 && <Card>
-        <CardHeader><CardTitle className="text-sm">Required information and documents</CardTitle><CardDescription className="text-xs">Review each item requested for this application and record the document reference or submission note.</CardDescription></CardHeader>
-        <CardContent className="space-y-3">{complianceLoading ? <LoadingSpinner size="sm"/> : complianceItems.map(item=><DocumentRequirement key={item.id} item={item} busy={complianceMutation.isPending} onSubmit={notes=>complianceMutation.mutate({requirementId:item.id,notes})}/>)}</CardContent>
+        <CardHeader><CardTitle className="text-sm">Required information and documents</CardTitle><CardDescription className="text-xs">Submit evidence against each requirement. The review decision is recorded by an assigned officer.</CardDescription></CardHeader>
+        <CardContent className="space-y-3">{complianceLoading ? <LoadingSpinner size="sm"/> : complianceItems.map(item=><DocumentRequirement key={item.id} item={item} busy={complianceMutation.isPending} onSubmit={(notes,file,category)=>complianceMutation.mutate({requirementId:item.id,notes,file,category})}/>)}</CardContent>
       </Card>}
 
       {role === 'BENEFICIARY' && <Card>
-        <CardHeader><CardTitle className="text-sm">Application supporting documents</CardTitle><CardDescription className="text-xs">Upload PDF or image evidence. Files are stored with this application and visible to officers reviewing it (maximum 10 MB each).</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-sm">Application documents</CardTitle><CardDescription className="text-xs">Upload PDF, JPG, PNG, DOC, DOCX or TXT. Each upload is signature checked, checksummed and versioned (10 MB maximum).</CardDescription></CardHeader>
         <CardContent className="space-y-4">
           <form className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2" onSubmit={event => {
             event.preventDefault()
@@ -211,11 +226,11 @@ export const ApplicationTracker: React.FC = () => {
             if (file instanceof File && file.size) documentMutation.mutate({ file, documentType: String(form.get('documentType')), notes: String(form.get('notes') || '') })
           }}>
             <label className="text-xs font-semibold text-slate-700">Document category<select name="documentType" className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"><option>Identity proof</option><option>Land record</option><option>Income certificate</option><option>Bank account proof</option><option>Invoice or quotation</option><option>Utilization evidence</option><option>Other supporting document</option></select></label>
-            <label className="text-xs font-semibold text-slate-700">Choose file<input name="file" type="file" accept=".jpg,.jpeg,.png,.pdf,.txt,.doc,.docx,application/pdf,image/jpeg,image/png,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" required className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-xs" /></label>
+            <label className="text-xs font-semibold text-slate-700">Choose file<input name="file" type="file" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.txt" required className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-xs" /></label>
             <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Notes<textarea name="notes" rows={2} maxLength={1000} placeholder="Optional context for the reviewing officer" className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2 text-sm" /></label>
             <div className="sm:col-span-2 flex justify-end"><Button type="submit" isLoading={documentMutation.isPending} disabled={documentMutation.isPending}>Upload document</Button></div>
           </form>
-          {documentsLoading ? <LoadingSpinner size="sm" /> : applicationDocuments.length ? <div className="divide-y divide-slate-100">{applicationDocuments.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold text-slate-800">{doc.documentType} · {doc.fileName}</p><p className="text-xs text-slate-500">{(doc.fileSize / 1024).toFixed(0)} KB · {formatDateTime(doc.uploadedAt)}{doc.notes ? ` · ${doc.notes}` : ''}</p></div><a className="text-sm font-semibold text-blue-700 hover:underline" href={applicationDocumentsApi.contentUrl(app.id, doc.id)} target="_blank" rel="noreferrer">View file</a></div>)}</div> : <p className="text-xs text-slate-500">No files uploaded for this application yet.</p>}
+          {documentsLoading ? <LoadingSpinner size="sm" /> : applicationDocuments.length ? <div className="divide-y divide-slate-100">{applicationDocuments.map(doc => <div key={doc.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold text-slate-800">{doc.documentType} · {doc.fileName} <span className="ml-1 rounded bg-slate-100 px-2 py-0.5 text-[10px]">v{doc.versionNumber}{doc.currentVersion?' · CURRENT':' · SUPERSEDED'}</span></p><p className="text-xs text-slate-500">{(doc.fileSize / 1024).toFixed(0)} KB · {formatDateTime(doc.uploadedAt)} · {doc.reviewStatus} · SHA-256 {doc.sha256?.slice(0,12)}…{doc.notes ? ` · ${doc.notes}` : ''}</p></div><button className="text-sm font-semibold text-blue-700 hover:underline" onClick={()=>void applicationDocumentsApi.open(app.id,doc.id,doc.fileName)}>View / download</button></div>)}</div> : <p className="text-xs text-slate-500">No files uploaded for this application yet.</p>}
         </CardContent>
       </Card>}
 
@@ -449,9 +464,10 @@ export const ApplicationTracker: React.FC = () => {
   )
 }
 
-function DocumentRequirement({item,busy,onSubmit}:{item:import('@/api/compliance').ComplianceItem;busy:boolean;onSubmit:(notes:string)=>void}) {
+function DocumentRequirement({item,busy,onSubmit}:{item:import('@/api/compliance').ComplianceItem;busy:boolean;onSubmit:(notes:string,file?:File,category?:string)=>void}) {
  const [notes,setNotes]=React.useState('')
+ const [file,setFile]=React.useState<File|null>(null)
  const canSubmit=['PENDING','REJECTED','OVERDUE'].includes(item.status)
- return <div className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900">{item.requirementType.replace(/_/g,' ')}</p><p className="mt-1 text-xs text-slate-600">{item.description || 'Supporting document required'}</p><p className="mt-1 text-[11px] text-slate-500">Due {formatDate(item.dueDate)} · {item.mandatory?'Mandatory':'Optional'}</p></div><StatusBadge status={item.status}/></div>{item.remarks&&<p className="mt-2 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs text-slate-600">{item.remarks}</p>}{canSubmit&&<form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={e=>{e.preventDefault();if(notes.trim())onSubmit(notes.trim())}}><input className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-xs" placeholder="Document filename/reference and notes" value={notes} onChange={e=>setNotes(e.target.value)} required/><Button size="sm" isLoading={busy} disabled={busy}>Submit for review</Button></form>}</div>
+ return <div className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900">{item.title||item.requirementType.replace(/_/g,' ')}</p><p className="mt-1 text-xs text-slate-600">{item.description || 'Supporting document required'}</p><p className="mt-1 text-[11px] text-slate-500">Due {formatDate(item.dueDate)} · {item.mandatory?'Mandatory':'Optional'} · {item.status}</p>{item.submissionInstructions&&<p className="mt-1 text-xs text-slate-600">{item.submissionInstructions}</p>}{item.requiredDocumentTypes&&<p className="mt-1 text-xs font-medium text-slate-700">Required document: {item.requiredDocumentTypes}</p>}</div><StatusBadge status={item.status}/></div>{item.remarks&&<p className="mt-2 whitespace-pre-wrap break-words rounded bg-slate-50 p-2 text-xs text-slate-600">{item.remarks}</p>}{item.evidenceDocumentId&&<p className="mt-2 text-xs text-emerald-700">Evidence document linked to this submission.</p>}{canSubmit&&<form className="mt-3 grid gap-2 md:grid-cols-3" onSubmit={e=>{e.preventDefault();if(notes.trim()&&(!item.requiredDocumentTypes||file)){const category=item.requiredDocumentTypes?.split(',')[0]?.trim()||'Compliance evidence';onSubmit(notes.trim(),file||undefined,category)}}}>{item.requiredDocumentTypes&&<input aria-label="Upload compliance evidence" type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.txt" onChange={e=>setFile(e.target.files?.[0]||null)} required className="rounded-md border border-slate-300 p-2 text-xs"/>}<input className="min-w-0 rounded-md border border-slate-300 px-3 py-2 text-xs" placeholder="Submission notes" value={notes} onChange={e=>setNotes(e.target.value)} required/><Button size="sm" isLoading={busy} disabled={busy||Boolean(item.requiredDocumentTypes&&!file)}>Submit for review</Button></form>}</div>
 }
 

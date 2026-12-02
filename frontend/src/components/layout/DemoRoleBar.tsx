@@ -17,6 +17,9 @@ export const DemoRoleBar: React.FC = () => {
     setIsDemoDataMode,
     backendOnline,
     checkBackendStatus,
+    authenticated,
+    sessionUser,
+    signOut,
   } = useAuth()
   const navigate = useNavigate()
   const [isOfficerMenuOpen, setIsOfficerMenuOpen] = useState(false)
@@ -72,8 +75,8 @@ export const DemoRoleBar: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 py-2 flex flex-col md:flex-row items-center justify-between gap-3">
         {/* Left: Connection status & Demo Indicator */}
         <div className="flex items-center flex-wrap gap-2 text-slate-300">
-          <span className="font-semibold tracking-wider uppercase text-amber-400 text-[10px] bg-amber-950/80 border border-amber-800/80 px-2 py-0.5 rounded">
-            Simulated RBAC Context
+          <span className={`font-semibold tracking-wider uppercase text-[10px] border px-2 py-0.5 rounded ${isDemoDataMode?'text-amber-400 bg-amber-950/80 border-amber-800/80':'text-emerald-300 bg-emerald-950/80 border-emerald-800/80'}`}>
+            {isDemoDataMode?'Demonstration role context':'Authenticated session'}
           </span>
 
           {/* Backend Status indicator */}
@@ -97,8 +100,9 @@ export const DemoRoleBar: React.FC = () => {
           {/* Explicit Demo Data Mode Toggle */}
           <button
             onClick={handleToggleDemoData}
+            disabled={authenticated && !isDemoDataMode}
             className={cn(
-              'flex items-center gap-1.5 px-2.5 py-0.5 rounded border text-[11px] font-semibold transition-all cursor-pointer',
+              'flex items-center gap-1.5 px-2.5 py-0.5 rounded border text-[11px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-60',
               isDemoDataMode
                 ? 'bg-amber-500 border-amber-400 text-slate-950 font-bold shadow-xs'
                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white hover:bg-slate-700'
@@ -111,7 +115,7 @@ export const DemoRoleBar: React.FC = () => {
         </div>
 
         {/* Center / Right: Persona Tabs */}
-        <div className="flex items-center flex-wrap gap-2">
+        {isDemoDataMode ? <div className="flex items-center flex-wrap gap-2">
           <span className="text-slate-400 font-medium text-[11px]">Role:</span>
           <div className="inline-flex rounded-lg bg-slate-800/90 p-0.5 border border-slate-700/80">
             {roles.map((r) => {
@@ -178,7 +182,7 @@ export const DemoRoleBar: React.FC = () => {
               Citizen: {beneficiaryId.substring(0, 8)}...
             </div>
           )}
-        </div>
+        </div> : <div className="flex items-center gap-3"><span className="text-slate-300">{sessionUser?.email} · {sessionUser?.role?.replace(/_/g, ' ')}</span>{authenticated ? <button className="rounded border border-slate-700 px-2 py-1 hover:bg-slate-800" onClick={async()=>{await signOut();navigate('/login',{replace:true})}}>Sign out</button> : <button className="rounded border border-slate-700 px-2 py-1 hover:bg-slate-800" onClick={()=>navigate('/login')}>Sign in</button>}</div>}
       </div>
 
       {/* Prominent Demo Data Banner when active */}

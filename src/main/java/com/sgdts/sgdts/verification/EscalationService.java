@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Escalation service for overdue verification tasks.
@@ -32,6 +33,8 @@ public class EscalationService {
 
     private final VerificationTaskRepository taskRepository;
     private final Clock clock;
+    @Autowired(required=false) private VerificationAuditRepository auditRepository;
+    @Autowired(required=false) private OfficerNotificationRepository notificationRepository;
 
     /**
      * Finds all PENDING tasks whose due date has passed as of now and escalates them.
@@ -67,6 +70,14 @@ public class EscalationService {
         return escalated;
     }
 
+    @Transactional
+    public int notifyUpcomingDeadlines(LocalDateTime asOf){
+        if(notificationRepository==null)return 0;
+        List<VerificationTask> dueSoon=taskRepository.findByStatusInAndDueAtBetween(List.of(TaskStatus.PENDING,TaskStatus.ESCALATED),asOf,asOf.plusHours(24));int created=0;
+        for(VerificationTask task:dueSoon)if(task.getAssignedOfficerId()!=null&&!notificationRepository.existsByTaskIdAndEventType(task.getId(),"DEADLINE_UPCOMING")){notificationRepository.save(OfficerNotification.builder().officerId(task.getAssignedOfficerId()).eventType("DEADLINE_UPCOMING").message("An assigned verification task is due within 24 hours").applicationId(task.getApplicationId()).taskId(task.getId()).build());created++;}
+        return created;
+    }
+
     private boolean canEscalate(VerificationTask task) {
         return !task.isTerminal() && ESCALATABLE_LEVELS.contains(task.getEscalationLevel());
     }
@@ -82,6 +93,8 @@ public class EscalationService {
         task.getEscalationHistory().add(entry);
 
         taskRepository.save(task);
+        if(auditRepository!=null) auditRepository.save(VerificationAuditEvent.builder().taskId(task.getId()).applicationId(task.getApplicationId()).actorId("SYSTEM").actorRole("SYSTEM").action("SLA_OVERDUE_ESCALATED").resourceType("VERIFICATION_TASK").resourceId(task.getId()).reason("Task deadline passed at "+task.getDueAt()).outcome(next.name()).build());
+        if(notificationRepository!=null&&task.getAssignedOfficerId()!=null)notificationRepository.save(OfficerNotification.builder().officerId(task.getAssignedOfficerId()).eventType("TASK_OVERDUE_ESCALATED").message("Your verification task is overdue and has been escalated").applicationId(task.getApplicationId()).taskId(task.getId()).build());
         log.debug("Task {} escalated {} → {}", task.getId(), previous, next);
     }
 

@@ -18,9 +18,11 @@ public class PaymentJob {
     @Column(nullable=false, precision=19, scale=2) private BigDecimal amount;
     @Enumerated(EnumType.STRING) @Column(nullable=false) private PaymentJobStatus status;
     @Column(nullable=false) private int attemptCount;
-    private String transactionReference;
+    @Column(unique=true) private String transactionReference;
+    private LocalDateTime updatedAt;
+    @PreUpdate void updated(){ updatedAt=LocalDateTime.now(); }
     private String gatewayMessage;
     private LocalDateTime createdAt;
     private LocalDateTime processedAt;
-    @PrePersist void create(){ if(createdAt==null) createdAt=LocalDateTime.now(); }
+    @PrePersist void create(){ if(createdAt==null) createdAt=LocalDateTime.now(); updatedAt=createdAt; }
 }

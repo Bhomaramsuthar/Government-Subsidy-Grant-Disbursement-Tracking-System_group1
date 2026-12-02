@@ -27,6 +27,8 @@ public class DisbursementPlanResponse {
     private String notes;
     private String createdBy;
     private String updatedBy;
+    private LocalDateTime activatedAt;
+    private LocalDateTime completedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -53,6 +55,7 @@ public class DisbursementPlanResponse {
                 .notes(plan.getNotes())
                 .createdBy(plan.getCreatedBy())
                 .updatedBy(plan.getUpdatedBy())
+                .activatedAt(plan.getActivatedAt()).completedAt(plan.getCompletedAt())
                 .createdAt(plan.getCreatedAt())
                 .updatedAt(plan.getUpdatedAt())
                 .stages(stageResponses)

@@ -34,7 +34,19 @@ public class FundUtilizationService {
             throw new BusinessException("Amount utilized cannot be negative");
         }
 
+        if ("STAGE_DISBURSEMENT".equalsIgnoreCase(request.getCategory()))
+            throw new BusinessException("Stage allocations are created by successful payments");
         BigDecimal disbursed = request.getAmountDisbursed();
+        if (request.getDisbursementStageId() != null) {
+            var stageId = request.getDisbursementStageId();
+            var allocation = fundUtilizationRepository.lockAllocation(stageId)
+                    .orElseThrow(() -> new BusinessException("This stage has no recorded disbursement"));
+            if (!allocation.getApplicationId().equals(request.getApplicationId()))
+                throw new BusinessException("Stage belongs to a different application");
+            disbursed = allocation.getAmountDisbursed();
+            if (fundUtilizationRepository.utilizedByStage(stageId).add(request.getAmountUtilized()).compareTo(disbursed) > 0)
+                throw new BusinessException("Cumulative utilization cannot exceed amount disbursed");
+        }
         if (disbursed == null) {
             disbursed = request.getAmountUtilized();
         }

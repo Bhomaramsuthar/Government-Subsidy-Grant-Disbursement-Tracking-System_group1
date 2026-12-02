@@ -12,7 +12,7 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 import { History, ShieldCheck, ArrowRight, UserCheck } from 'lucide-react'
 
 export const VerificationHistory: React.FC = () => {
-  const { officerId } = useAuth()
+  const { officerId, isDemoDataMode } = useAuth()
 
   // Fetch officer tasks
   const { data, isLoading, isError, error } = useQuery({
@@ -83,7 +83,7 @@ export const VerificationHistory: React.FC = () => {
                   {tasks.map((task) => (
                     <tr key={task.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-6 py-4 font-mono text-xs text-slate-500">
-                        {task.id.substring(0, 8)}...
+                        {isDemoDataMode ? task.id.substring(0,8) : <Link to={`/officer/tasks/${task.id}`} className="text-blue-700">Open review</Link>}
                       </td>
                       <td className="px-6 py-4 font-mono font-medium text-blue-600">
                         {task.applicationId.substring(0, 8)}...
@@ -99,7 +99,7 @@ export const VerificationHistory: React.FC = () => {
                           <StatusBadge status={task.status} type="task" />
                         )}
                       </td>
-                      <td className="px-6 py-4 text-xs text-slate-600 max-w-xs truncate">
+                      <td className="px-6 py-4 text-xs text-slate-600 max-w-xs whitespace-pre-wrap break-words">
                         {task.comments || '—'}
                       </td>
                       <td className="px-6 py-4 text-xs text-slate-500">

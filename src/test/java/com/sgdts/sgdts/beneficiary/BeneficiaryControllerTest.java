@@ -23,10 +23,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.sgdts.sgdts.security.AccountPrincipal;
+import com.sgdts.sgdts.security.ApplicationAccessService;
+import com.sgdts.sgdts.security.SgdtsRole;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doNothing;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,11 +52,15 @@ class BeneficiaryControllerTest {
     @MockitoBean
     private BeneficiaryService beneficiaryService;
 
+    @MockitoBean private ApplicationAccessService access;
+
     private UUID sampleId;
     private BeneficiaryResponse sampleResponse;
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AccountPrincipal(UUID.randomUUID(),"admin@example.gov",SgdtsRole.ADMINISTRATOR,null,null),null,List.of()));
         sampleId = UUID.randomUUID();
         sampleResponse = BeneficiaryResponse.builder()
                 .id(sampleId)
@@ -65,6 +76,8 @@ class BeneficiaryControllerTest {
                 .updatedAt(LocalDateTime.now())
                 .build();
     }
+
+    @AfterEach void clearContext(){SecurityContextHolder.clearContext();}
 
     @Test
     @DisplayName("POST /api/v1/beneficiaries returns 201 on valid registration")

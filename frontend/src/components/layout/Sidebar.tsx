@@ -16,11 +16,12 @@ import {
   User,
   ListTodo,
   History,
+  ClipboardCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 export const Sidebar: React.FC = () => {
-  const { role } = useAuth()
+  const { role, sessionUser, isDemoDataMode } = useAuth()
 
   const adminLinks = [
     { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -30,6 +31,8 @@ export const Sidebar: React.FC = () => {
     { to: '/admin/eligibility', label: 'Eligibility Overview', icon: CheckSquare },
     { to: '/admin/verification', label: 'Verification Control', icon: ShieldCheck },
     { to: '/admin/disbursements', label: 'Disbursement Tracking', icon: CreditCard },
+    { to: '/admin/compliance', label: 'Compliance & Audit', icon: ClipboardCheck },
+    { to: '/admin/audit', label: 'Operational Audit Trail', icon: ClipboardCheck },
     { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
     { to: '/admin/settings', label: 'System Settings', icon: SettingsIcon },
   ]
@@ -44,6 +47,8 @@ export const Sidebar: React.FC = () => {
   const officerLinks = [
     { to: '/officer/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/officer/tasks', label: 'Verification Queue', icon: ListTodo },
+    { to: '/officer/compliance', label: 'Compliance Review', icon: ClipboardCheck },
+    ...(!isDemoDataMode && sessionUser?.role === 'FINANCE_OFFICER' ? [{ to: '/officer/disbursements', label: 'Disbursement Tracking', icon: CreditCard }] : []),
     { to: '/officer/history', label: 'Verification History', icon: History },
   ]
 

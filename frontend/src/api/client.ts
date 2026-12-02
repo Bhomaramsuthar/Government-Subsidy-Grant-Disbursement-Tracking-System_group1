@@ -10,10 +10,21 @@ export const apiClient = axios.create({
   timeout: 15000,
 })
 
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('sgdts_access_token')
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
 // Response interceptor to handle errors systematically
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiResponse<unknown>>) => {
+    if (error.response?.status === 401 && localStorage.getItem('sgdts_access_token')) {
+      localStorage.removeItem('sgdts_access_token')
+      localStorage.removeItem('sgdts_session_user')
+      if (window.location.pathname !== '/login') window.location.assign('/login')
+    }
     let errorMessage = 'An unexpected error occurred'
     if (error.response?.data) {
       const data = error.response.data

@@ -21,6 +21,14 @@ public class ComplianceRequirementResponse {
     private UUID id;
     private UUID applicationId;
     private UUID stageId;
+    private String stageName;
+    private UUID schemeId;
+    private UUID beneficiaryId;
+    private UUID evidenceDocumentId;
+    private int schemeConfigVersion;
+    private String title;
+    private String submissionInstructions;
+    private String requiredDocumentTypes;
     private ComplianceRequirementType requirementType;
     private String description;
     private LocalDate dueDate;
@@ -42,6 +50,8 @@ public class ComplianceRequirementResponse {
                 .id(requirement.getId())
                 .applicationId(requirement.getApplicationId())
                 .stageId(requirement.getStageId())
+                .stageName(requirement.getStageName())
+                .schemeId(requirement.getSchemeId()).beneficiaryId(requirement.getBeneficiaryId()).evidenceDocumentId(requirement.getEvidenceDocumentId()).schemeConfigVersion(requirement.getSchemeConfigVersion()).title(requirement.getTitle()).submissionInstructions(requirement.getSubmissionInstructions()).requiredDocumentTypes(requirement.getRequiredDocumentTypes())
                 .requirementType(requirement.getRequirementType())
                 .description(requirement.getDescription())
                 .dueDate(requirement.getDueDate())

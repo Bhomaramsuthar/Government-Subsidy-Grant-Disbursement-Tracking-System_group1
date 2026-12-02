@@ -7,7 +7,17 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sgdts.sgdts.common.ApiResponse;
+import com.sgdts.sgdts.security.AuthService;
+import com.sgdts.sgdts.security.SessionAuthenticationFilter;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -19,17 +29,51 @@ import java.util.List;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AuthService authService, ObjectMapper objectMapper) throws Exception {
+        AuthenticationEntryPoint unauthorized=(request,response,error)->{
+            response.setStatus(401); response.setContentType("application/json");
+            objectMapper.writeValue(response.getOutputStream(),ApiResponse.error("Authentication is required or the session is invalid"));
+        };
+        AccessDeniedHandler forbidden=(request,response,error)->{
+            response.setStatus(403); response.setContentType("application/json");
+            objectMapper.writeValue(response.getOutputStream(),ApiResponse.error("You are not authorized to perform this action"));
+        };
         http
             .cors(Customizer.withDefaults())
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session ->
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/**").permitAll()
-                .requestMatchers("/actuator/**").permitAll()
-                .anyRequest().permitAll()
-            );
+                .requestMatchers("/api/v1/auth/login").permitAll()
+                .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                .requestMatchers("/api/v1/admin/accounts/**").hasRole("ADMINISTRATOR")
+                .requestMatchers("/api/v1/admin/officer-profiles/**").hasRole("ADMINISTRATOR")
+                .requestMatchers("/api/v1/admin/verification/**").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.POST,"/api/v1/schemes", "/api/v1/schemes/*/activate", "/api/v1/schemes/*/deactivate").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.PUT,"/api/v1/schemes/**").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.POST,"/api/v1/applications/*/eligibility-assessment").hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.POST,"/api/v1/officer/workspace/tasks/*/sanction-decisions").hasRole("SANCTIONING_OFFICER")
+                .requestMatchers(HttpMethod.POST,"/api/v1/officer/workspace/tasks/*/financial-validation").hasRole("FINANCE_OFFICER")
+                .requestMatchers("/api/v1/officer/workspace/**", "/api/v1/officer/notifications/**")
+                    .hasAnyRole("FIELD_OFFICER","FIELD_VERIFICATION_OFFICER","DISTRICT_OFFICER","SANCTIONING_OFFICER","FINANCE_OFFICER")
+                .requestMatchers(HttpMethod.POST,"/api/v1/verification/tasks/*/reassign").hasAnyRole("ADMINISTRATOR","FIELD_OFFICER")
+                .requestMatchers("/api/v1/verification/tasks/**", "/api/v1/verification/history")
+                    .hasAnyRole("FIELD_OFFICER","FIELD_VERIFICATION_OFFICER","DISTRICT_OFFICER","SANCTIONING_OFFICER","FINANCE_OFFICER")
+                .requestMatchers(HttpMethod.POST,"/api/v1/verification/workflows/**")
+                    .hasRole("ADMINISTRATOR")
+                .requestMatchers(HttpMethod.GET,"/api/v1/verification/workflows/**", "/api/v1/applications/*/workflow")
+                    .hasAnyRole("ADMINISTRATOR","FIELD_OFFICER","FIELD_VERIFICATION_OFFICER","DISTRICT_OFFICER","SANCTIONING_OFFICER","FINANCE_OFFICER","AUDITOR")
+                .requestMatchers(HttpMethod.GET,"/api/v1/payment-batches/**", "/api/v1/payment-jobs/**", "/api/v1/disbursement-plans/**", "/api/v1/disbursement-stages/**")
+                    .hasAnyRole("FINANCE_OFFICER","AUDITOR","ADMINISTRATOR")
+                .requestMatchers("/api/v1/payment-batches/**", "/api/v1/payment-jobs/**", "/api/v1/disbursement-plans/**", "/api/v1/disbursement-stages/**")
+                    .hasRole("FINANCE_OFFICER")
+                .anyRequest().authenticated()
+            )
+            .exceptionHandling(exceptions->exceptions.authenticationEntryPoint(unauthorized).accessDeniedHandler(forbidden))
+            .addFilterBefore(new SessionAuthenticationFilter(authService), UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 

@@ -13,12 +13,89 @@ import java.util.UUID;
 @Repository
 public interface VerificationTaskRepository extends JpaRepository<VerificationTask, UUID> {
 
+    @org.springframework.data.jpa.repository.Query(value="""
+        select t from VerificationTask t
+        join GrantApplication a on a.id=t.applicationId
+        join Beneficiary b on b.id=a.beneficiaryId
+        join Scheme s on s.id=a.schemeId
+        where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
+          and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
+          and (:status is null or t.status=:status)
+          and (:stage is null or t.stage=:stage)
+          and (t.stage <> com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW
+               or exists (select so.id from SanctionOrder so where so.applicationId=t.applicationId))
+          and (:applicationRef is null or lower(a.referenceNumber) like lower(concat('%',:applicationRef,'%')))
+          and (:beneficiaryName is null or lower(b.fullName) like lower(concat('%',:beneficiaryName,'%')))
+          and (:schemeName is null or lower(s.name) like lower(concat('%',:schemeName,'%')))
+          and (:location is null or lower(b.district) like lower(concat('%',:location,'%')) or lower(b.state) like lower(concat('%',:location,'%')))
+          and (:fromDate is null or a.submittedAt >= :fromDate)
+          and (:toDate is null or a.submittedAt <= :toDate)
+          and (:dueBefore is null or t.dueAt <= :dueBefore)
+          and (:priority is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
+        """, countQuery="""
+        select count(t) from VerificationTask t
+        join GrantApplication a on a.id=t.applicationId
+        join Beneficiary b on b.id=a.beneficiaryId
+        join Scheme s on s.id=a.schemeId
+        where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
+          and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
+          and (:status is null or t.status=:status)
+          and (:stage is null or t.stage=:stage)
+          and (t.stage <> com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW
+               or exists (select so.id from SanctionOrder so where so.applicationId=t.applicationId))
+          and (:applicationRef is null or lower(a.referenceNumber) like lower(concat('%',:applicationRef,'%')))
+          and (:beneficiaryName is null or lower(b.fullName) like lower(concat('%',:beneficiaryName,'%')))
+          and (:schemeName is null or lower(s.name) like lower(concat('%',:schemeName,'%')))
+          and (:location is null or lower(b.district) like lower(concat('%',:location,'%')) or lower(b.state) like lower(concat('%',:location,'%')))
+          and (:fromDate is null or a.submittedAt >= :fromDate)
+          and (:toDate is null or a.submittedAt <= :toDate)
+          and (:dueBefore is null or t.dueAt <= :dueBefore)
+          and (:priority is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
+        """, nativeQuery=false)
+    Page<VerificationTask> searchAssigned(@org.springframework.data.repository.query.Param("officerId") String officerId,
+        @org.springframework.data.repository.query.Param("fieldCoordinator") boolean fieldCoordinator,
+        @org.springframework.data.repository.query.Param("activeOnly") boolean activeOnly,
+        @org.springframework.data.repository.query.Param("status") TaskStatus status,
+        @org.springframework.data.repository.query.Param("stage") VerificationStage stage,
+        @org.springframework.data.repository.query.Param("applicationRef") String applicationRef,
+        @org.springframework.data.repository.query.Param("beneficiaryName") String beneficiaryName,
+        @org.springframework.data.repository.query.Param("schemeName") String schemeName,
+        @org.springframework.data.repository.query.Param("location") String location,
+        @org.springframework.data.repository.query.Param("fromDate") LocalDateTime fromDate,
+        @org.springframework.data.repository.query.Param("toDate") LocalDateTime toDate,
+        @org.springframework.data.repository.query.Param("dueBefore") LocalDateTime dueBefore,
+        @org.springframework.data.repository.query.Param("priority") String priority,
+        @org.springframework.data.repository.query.Param("now") LocalDateTime now, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select t from VerificationTask t where t.id=:id")
+    Optional<VerificationTask> lockForDecision(UUID id);
+    boolean existsByApplicationIdAndHistoricalOrderReviewTrue(UUID applicationId);
+
+    @org.springframework.data.jpa.repository.Query("""
+        select t from VerificationTask t where lower(t.assignedOfficerId)=lower(:officerId) and t.stage=:stage
+          and (:active=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING, com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
+          and (t.stage<>com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW or exists
+                (select o.id from SanctionOrder o where o.applicationId=t.applicationId))
+        """)
+    Page<VerificationTask> findFinancialWorkspaceTasks(String officerId, VerificationStage stage, boolean active, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query("""
+        select distinct a.id from GrantApplication a, VerificationTask t, SanctionOrder o
+        where a.id=t.applicationId and a.id=o.applicationId and lower(t.assignedOfficerId)=lower(:officerId)
+          and t.stage=com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW
+          and (:beneficiaryId is null or a.beneficiaryId=:beneficiaryId)
+        """)
+    List<UUID> financeApplicationIds(String officerId, UUID beneficiaryId);
+
     List<VerificationTask> findByWorkflowIdOrderByCreatedAtAsc(UUID workflowId);
+    List<VerificationTask> findByApplicationId(UUID applicationId);
 
     Optional<VerificationTask> findByWorkflowIdAndStage(UUID workflowId, VerificationStage stage);
 
     /** Used by the escalation service to find overdue pending tasks. */
     List<VerificationTask> findByStatusAndDueAtBefore(TaskStatus status, LocalDateTime cutoff);
+    List<VerificationTask> findByStatusInAndDueAtBetween(List<TaskStatus> statuses,LocalDateTime from,LocalDateTime to);
 
     Page<VerificationTask> findByAssignedOfficerIdAndStatus(String officerId, TaskStatus status, Pageable pageable);
 
@@ -29,4 +106,29 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
     List<VerificationTask> findByAssignedOfficerIdIsNullAndStatusIn(List<TaskStatus> statuses);
 
     List<VerificationTask> findByWorkflowId(UUID workflowId);
+    List<VerificationTask> findByAssignedOfficerIdIgnoreCaseOrderByCreatedAtDesc(String officerId);
+
+    List<VerificationTask> findByWorkflowIdAndStageAndStatusIn(UUID workflowId, VerificationStage stage, List<TaskStatus> statuses);
+
+    boolean existsByApplicationIdAndAssignedOfficerIdIgnoreCase(UUID applicationId, String assignedOfficerId);
+
+    boolean existsByIdAndAssignedOfficerIdIgnoreCase(UUID id, String assignedOfficerId);
+
+    @org.springframework.data.jpa.repository.Query("select case when count(currentTask)>0 then true else false end from VerificationTask currentTask, VerificationTask initialTask where currentTask.workflowId=initialTask.workflowId and currentTask.applicationId=:applicationId and currentTask.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and initialTask.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and initialTask.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED and initialTask.decision=com.sgdts.sgdts.verification.Decision.APPROVE and lower(initialTask.assignedOfficerId)=lower(:officerId)")
+    boolean existsCoordinatedFieldCase(@org.springframework.data.repository.query.Param("applicationId") UUID applicationId,
+            @org.springframework.data.repository.query.Param("officerId") String officerId);
+
+    @org.springframework.data.jpa.repository.Query("select distinct t.applicationId from VerificationTask t where lower(t.assignedOfficerId)=lower(:officerId)")
+    List<UUID> findDistinctApplicationIdsByAssignedOfficerId(@org.springframework.data.repository.query.Param("officerId") String officerId);
+
+    @org.springframework.data.jpa.repository.Query("select distinct currentTask.applicationId from VerificationTask currentTask, VerificationTask initialTask where currentTask.workflowId=initialTask.workflowId and currentTask.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and initialTask.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and initialTask.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED and initialTask.decision=com.sgdts.sgdts.verification.Decision.APPROVE and lower(initialTask.assignedOfficerId)=lower(:officerId)")
+    List<UUID> findDistinctCoordinatedApplicationIds(@org.springframework.data.repository.query.Param("officerId") String officerId);
+
+    @org.springframework.data.jpa.repository.Query("select case when count(t)>0 then true else false end from VerificationTask t, GrantApplication a where a.id=t.applicationId and a.beneficiaryId=:beneficiaryId and lower(t.assignedOfficerId)=lower(:officerId)")
+    boolean existsAssignedBeneficiary(@org.springframework.data.repository.query.Param("officerId") String officerId,
+                                      @org.springframework.data.repository.query.Param("beneficiaryId") UUID beneficiaryId);
+
+    @org.springframework.data.jpa.repository.Query("select case when count(currentTask)>0 then true else false end from VerificationTask currentTask, VerificationTask initialTask, GrantApplication app where currentTask.workflowId=initialTask.workflowId and app.id=currentTask.applicationId and app.beneficiaryId=:beneficiaryId and currentTask.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and initialTask.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and initialTask.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED and initialTask.decision=com.sgdts.sgdts.verification.Decision.APPROVE and lower(initialTask.assignedOfficerId)=lower(:officerId)")
+    boolean existsCoordinatedBeneficiary(@org.springframework.data.repository.query.Param("officerId") String officerId,
+                                         @org.springframework.data.repository.query.Param("beneficiaryId") UUID beneficiaryId);
 }
