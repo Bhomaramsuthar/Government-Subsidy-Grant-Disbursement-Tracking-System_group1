@@ -65,7 +65,9 @@ function OperationsDashboard() {
   ] as const
   return <div className="space-y-5">
     <h1 className="text-2xl font-bold">Administration dashboard</h1>
-    <nav className="flex flex-wrap gap-4 text-sm text-blue-700">
+    <nav aria-label="Administrator shortcuts" className="flex flex-wrap gap-4 text-sm font-medium text-blue-700">
+      <Link to="/admin/applications">Applications</Link>
+      <Link to="/admin/disbursements">Disbursements</Link>
       <Link to="/admin/users">Users and officers</Link>
       <Link to="/admin/jurisdictions">Jurisdictions</Link>
       <Link to="/admin/verification">Case assignments</Link>
@@ -73,7 +75,10 @@ function OperationsDashboard() {
       <Link to="/admin/audit">Audit activity</Link>
     </nav>
     {metrics.isLoading && <p role="status">Loading operational metrics…</p>}
-    {metrics.error && <p role="alert">{metrics.error.message}</p>}
+    {metrics.isError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-4">
+      <p role="alert" className="mb-2 text-sm text-rose-900">Could not load administration metrics. {metrics.error.message}</p>
+      <Button variant="outline" onClick={() => void metrics.refetch()} disabled={metrics.isFetching}>Retry metrics</Button>
+    </div>}
     <div className="grid gap-4 md:grid-cols-2">
       {sections?.map(([title, values]) => <Card key={title}><CardHeader><CardTitle>{title}</CardTitle></CardHeader>
         <CardContent>{!Object.keys(values).length && <p>No records yet.</p>}<dl className="divide-y">{Object.entries(values).map(([key, value]) => <div className="flex justify-between py-2" key={key}>

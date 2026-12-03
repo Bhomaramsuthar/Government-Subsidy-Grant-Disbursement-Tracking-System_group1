@@ -47,17 +47,17 @@ export const OfficerDashboard: React.FC = () => {
     : officerId.includes('FINANCE') ? 'Review sanction and tranche controls, validate payable records, and monitor payment batch readiness.'
     : 'Review assigned applications, validate supporting records, and record the formal determination.'
 
-  const { data, isLoading } = useQuery({
+  const taskQuery = useQuery({
     queryKey: ['officer-dashboard-tasks', officerId],
     queryFn: () => verificationApi.getPendingTasks(officerId, 0, 10), refetchInterval: 30000,
   })
   const metricsQuery=useQuery({queryKey:['officer-dashboard-metrics',officerId,role],queryFn:officerWorkspaceApi.dashboard,enabled:!isDemoDataMode,refetchInterval:30000})
   const inboxQuery=useQuery({queryKey:['officer-notifications'],queryFn:officerWorkspaceApi.inbox,enabled:!isDemoDataMode,refetchInterval:30000})
 
-  const tasks = data?.content || []
-  const totalPending = data?.totalElements || tasks.length
+  const tasks = taskQuery.data?.content || []
+  const totalPending = taskQuery.data?.totalElements ?? tasks.length
 
-  if (isLoading) {
+  if (taskQuery.isLoading) {
     return <LoadingSpinner text="Loading officer workflow dashboard..." />
   }
 
@@ -89,10 +89,24 @@ export const OfficerDashboard: React.FC = () => {
             rightIcon={<ArrowRight className="h-4 w-4" />}
             className="whitespace-nowrap"
           >
-            Open Task Queue ({totalPending})
+            Open Task Queue{taskQuery.isError ? '' : ` (${totalPending})`}
           </Button>
         </Link>
       </div>
+
+      {(taskQuery.isError || metricsQuery.isError) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p role="status" className="mb-2 text-sm text-amber-950">
+            {taskQuery.isError
+              ? 'Your dashboard is open, but the task summary could not be refreshed. You can still open your task queue.'
+              : 'Your dashboard is open. Some summary counts are temporarily unavailable.'}
+          </p>
+          <Button variant="outline" onClick={() => {
+            if (taskQuery.isError) void taskQuery.refetch()
+            if (metricsQuery.isError) void metricsQuery.refetch()
+          }}>Retry dashboard data</Button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -103,7 +117,7 @@ export const OfficerDashboard: React.FC = () => {
                 Pending My Review
               </p>
               <div className="text-2xl font-bold text-amber-600 mt-1">
-                {metricsQuery.data?.pendingTasks ?? totalPending}
+                {metricsQuery.data?.pendingTasks ?? (taskQuery.isError ? 'Unavailable' : totalPending)}
               </div>
               <p className="text-xs text-slate-500 mt-1">Awaiting determination</p>
             </div>

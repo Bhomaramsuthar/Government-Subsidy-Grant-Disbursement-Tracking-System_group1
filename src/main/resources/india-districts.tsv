@@ -1,0 +1,791 @@
+# Source: Ministry of Panchayati Raj Local Government Directory (https://lgdirectory.gov.in/), snapshot from https://india-lgd-index-api.vercel.app as retrieved 2026-12-02.
+1	1	Jammu And Kashmir	Anantnag
+1	10	Jammu And Kashmir	Poonch
+1	11	Jammu And Kashmir	Pulwama
+1	12	Jammu And Kashmir	Rajouri
+1	13	Jammu And Kashmir	Srinagar
+1	14	Jammu And Kashmir	Udhampur
+1	2	Jammu And Kashmir	Budgam
+1	3	Jammu And Kashmir	Baramulla
+1	4	Jammu And Kashmir	Doda
+1	5	Jammu And Kashmir	Jammu
+1	620	Jammu And Kashmir	Kishtwar
+1	621	Jammu And Kashmir	Ramban
+1	622	Jammu And Kashmir	Kulgam
+1	623	Jammu And Kashmir	Bandipora
+1	624	Jammu And Kashmir	Samba
+1	625	Jammu And Kashmir	Shopian
+1	626	Jammu And Kashmir	Ganderbal
+1	627	Jammu And Kashmir	Reasi
+1	7	Jammu And Kashmir	Kathua
+1	8	Jammu And Kashmir	Kupwara
+10	188	Bihar	Araria
+10	189	Bihar	Aurangabad
+10	190	Bihar	Banka
+10	191	Bihar	Begusarai
+10	192	Bihar	Bhagalpur
+10	193	Bihar	Bhojpur
+10	194	Bihar	Buxar
+10	195	Bihar	Darbhanga
+10	196	Bihar	Gaya
+10	197	Bihar	Gopalganj
+10	198	Bihar	Jamui
+10	199	Bihar	Jehanabad
+10	200	Bihar	Kaimur (Bhabua)
+10	201	Bihar	Katihar
+10	202	Bihar	Khagaria
+10	203	Bihar	Kishanganj
+10	204	Bihar	Lakhisarai
+10	205	Bihar	Madhepura
+10	206	Bihar	Madhubani
+10	207	Bihar	Munger
+10	208	Bihar	Muzaffarpur
+10	209	Bihar	Nalanda
+10	210	Bihar	Nawada
+10	211	Bihar	Pashchim Champaran
+10	212	Bihar	Patna
+10	213	Bihar	Purbi Champaran
+10	214	Bihar	Purnia
+10	215	Bihar	Rohtas
+10	216	Bihar	Saharsa
+10	217	Bihar	Samastipur
+10	218	Bihar	Saran
+10	219	Bihar	Sheikhpura
+10	220	Bihar	Sheohar
+10	221	Bihar	Sitamarhi
+10	222	Bihar	Siwan
+10	223	Bihar	Supaul
+10	224	Bihar	Vaishali
+10	611	Bihar	Arwal
+11	225	Sikkim	Gangtok
+11	226	Sikkim	Mangan
+11	227	Sikkim	Namchi
+11	228	Sikkim	Gyalshing
+11	741	Sikkim	Pakyong
+11	742	Sikkim	Soreng
+12	229	Arunachal Pradesh	Changlang
+12	230	Arunachal Pradesh	Dibang Valley
+12	231	Arunachal Pradesh	East Kameng
+12	232	Arunachal Pradesh	East Siang
+12	233	Arunachal Pradesh	Kurung Kumey
+12	234	Arunachal Pradesh	Lohit
+12	235	Arunachal Pradesh	Lower Dibang Valley
+12	236	Arunachal Pradesh	Lower Subansiri
+12	237	Arunachal Pradesh	Papum Pare
+12	238	Arunachal Pradesh	Tawang
+12	239	Arunachal Pradesh	Tirap
+12	240	Arunachal Pradesh	Upper Siang
+12	241	Arunachal Pradesh	Upper Subansiri
+12	242	Arunachal Pradesh	West Kameng
+12	243	Arunachal Pradesh	West Siang
+12	628	Arunachal Pradesh	Anjaw
+12	666	Arunachal Pradesh	Longding
+12	677	Arunachal Pradesh	Kra Daadi
+12	678	Arunachal Pradesh	Namsai
+12	679	Arunachal Pradesh	Siang
+12	718	Arunachal Pradesh	Kamle
+12	719	Arunachal Pradesh	Lower Siang
+12	723	Arunachal Pradesh	Pakke Kessang
+12	724	Arunachal Pradesh	Leparada
+12	725	Arunachal Pradesh	Shi Yomi
+12	786	Arunachal Pradesh	Keyi Panyor
+12	787	Arunachal Pradesh	Bichom
+13	244	Nagaland	Dimapur
+13	245	Nagaland	Kohima
+13	246	Nagaland	Mokokchung
+13	247	Nagaland	Mon
+13	248	Nagaland	Phek
+13	249	Nagaland	Tuensang
+13	250	Nagaland	Wokha
+13	251	Nagaland	Zunheboto
+13	613	Nagaland	Peren
+13	614	Nagaland	Kiphire
+13	615	Nagaland	Longleng
+13	736	Nagaland	Noklak
+13	757	Nagaland	Tseminyu
+13	758	Nagaland	Chumoukedima
+13	764	Nagaland	Niuland
+13	765	Nagaland	Shamator
+13	788	Nagaland	Meluri
+14	252	Manipur	Bishnupur
+14	253	Manipur	Chandel
+14	254	Manipur	Churachandpur
+14	255	Manipur	Imphal East
+14	256	Manipur	Imphal West
+14	257	Manipur	Senapati
+14	258	Manipur	Tamenglong
+14	259	Manipur	Thoubal
+14	260	Manipur	Ukhrul
+14	711	Manipur	Kakching
+14	712	Manipur	Kangpokpi
+14	713	Manipur	Jiribam
+14	714	Manipur	Noney
+14	715	Manipur	Pherzawl
+14	716	Manipur	Tengnoupal
+14	717	Manipur	Kamjong
+15	261	Mizoram	Aizawl
+15	262	Mizoram	Champhai
+15	263	Mizoram	Kolasib
+15	264	Mizoram	Lawngtlai
+15	265	Mizoram	Lunglei
+15	266	Mizoram	Mamit
+15	267	Mizoram	Siaha
+15	268	Mizoram	Serchhip
+15	726	Mizoram	Hnahthial
+15	727	Mizoram	Saitual
+15	728	Mizoram	Khawzawl
+16	269	Tripura	Dhalai
+16	270	Tripura	North Tripura
+16	271	Tripura	South Tripura
+16	272	Tripura	West Tripura
+16	652	Tripura	Khowai
+16	653	Tripura	Sepahijala
+16	654	Tripura	Gomati
+16	655	Tripura	Unakoti
+17	273	Meghalaya	East Garo Hills
+17	274	Meghalaya	East Khasi Hills
+17	275	Meghalaya	West Jaintia Hills
+17	276	Meghalaya	Ri Bhoi
+17	277	Meghalaya	South Garo Hills
+17	278	Meghalaya	West Garo Hills
+17	279	Meghalaya	West Khasi Hills
+17	656	Meghalaya	North Garo Hills
+17	657	Meghalaya	East Jaintia Hills
+17	658	Meghalaya	South West Khasi Hills
+17	663	Meghalaya	South West Garo Hills
+17	740	Meghalaya	Eastern West Khasi Hills
+18	280	Assam	Barpeta
+18	281	Assam	Bongaigaon
+18	282	Assam	Cachar
+18	283	Assam	Darrang
+18	284	Assam	Dhemaji
+18	285	Assam	Dhubri
+18	286	Assam	Dibrugarh
+18	287	Assam	Goalpara
+18	288	Assam	Golaghat
+18	289	Assam	Hailakandi
+18	290	Assam	Jorhat
+18	291	Assam	Kamrup
+18	292	Assam	Karbi Anglong
+18	293	Assam	Sribhumi
+18	294	Assam	Kokrajhar
+18	295	Assam	Lakhimpur
+18	296	Assam	Marigaon
+18	297	Assam	Nagaon
+18	298	Assam	Nalbari
+18	299	Assam	Dima Hasao
+18	300	Assam	Sivasagar
+18	301	Assam	Sonitpur
+18	302	Assam	Tinsukia
+18	612	Assam	Chirang
+18	616	Assam	Baksa
+18	617	Assam	Udalguri
+18	618	Assam	Kamrup Metro
+18	705	Assam	Biswanath
+18	706	Assam	Majuli
+18	707	Assam	South Salmara Mancachar
+18	708	Assam	Charaideo
+18	709	Assam	Hojai
+18	710	Assam	West Karbi Anglong
+18	739	Assam	Bajali
+18	756	Assam	Tamulpur
+19	303	West Bengal	North 24 Parganas
+19	304	West Bengal	South 24 Parganas
+19	305	West Bengal	Bankura
+19	306	West Bengal	Purba Bardhaman
+19	307	West Bengal	Birbhum
+19	308	West Bengal	Cooch Behar
+19	309	West Bengal	Darjeeling
+19	310	West Bengal	Dakshin Dinajpur
+19	311	West Bengal	Uttar Dinajpur
+19	312	West Bengal	Hooghly
+19	313	West Bengal	Howrah
+19	314	West Bengal	Jalpaiguri
+19	315	West Bengal	Kolkata
+19	316	West Bengal	Malda
+19	317	West Bengal	Purba Medinipur
+19	318	West Bengal	Paschim Medinipur
+19	319	West Bengal	Murshidabad
+19	320	West Bengal	Nadia
+19	321	West Bengal	Purulia
+19	664	West Bengal	Alipurduar
+19	702	West Bengal	Kalimpong
+19	703	West Bengal	Jhargram
+19	704	West Bengal	Paschim Bardhaman
+2	15	Himachal Pradesh	Bilaspur
+2	16	Himachal Pradesh	Chamba
+2	17	Himachal Pradesh	Hamirpur
+2	18	Himachal Pradesh	Kangra
+2	19	Himachal Pradesh	Kinnaur
+2	20	Himachal Pradesh	Kullu
+2	21	Himachal Pradesh	Lahaul And Spiti
+2	22	Himachal Pradesh	Mandi
+2	23	Himachal Pradesh	Shimla
+2	24	Himachal Pradesh	Sirmaur
+2	25	Himachal Pradesh	Solan
+2	26	Himachal Pradesh	Una
+20	322	Jharkhand	Bokaro
+20	323	Jharkhand	Chatra
+20	324	Jharkhand	Deoghar
+20	325	Jharkhand	Dhanbad
+20	326	Jharkhand	Dumka
+20	327	Jharkhand	East Singhbum
+20	328	Jharkhand	Garhwa
+20	329	Jharkhand	Giridih
+20	330	Jharkhand	Godda
+20	331	Jharkhand	Gumla
+20	332	Jharkhand	Hazaribagh
+20	333	Jharkhand	Jamtara
+20	334	Jharkhand	Koderma
+20	335	Jharkhand	Latehar
+20	336	Jharkhand	Lohardaga
+20	337	Jharkhand	Pakur
+20	338	Jharkhand	Palamu
+20	339	Jharkhand	Ranchi
+20	340	Jharkhand	Sahebganj
+20	341	Jharkhand	Saraikela Kharsawan
+20	342	Jharkhand	Simdega
+20	343	Jharkhand	West Singhbhum
+20	606	Jharkhand	Khunti
+20	607	Jharkhand	Ramgarh
+21	344	Odisha	Anugola
+21	345	Odisha	Balangir
+21	346	Odisha	Baleshwar
+21	347	Odisha	Baragada
+21	348	Odisha	Bhadrak
+21	349	Odisha	Boudh
+21	350	Odisha	Kataka
+21	351	Odisha	Debagada
+21	352	Odisha	Dhenkanal
+21	353	Odisha	Gajapati
+21	354	Odisha	Ganjam
+21	355	Odisha	Jagatsinghapur
+21	356	Odisha	Jajpur
+21	357	Odisha	Jharsuguda
+21	358	Odisha	Kalahandi
+21	359	Odisha	Kandhamala
+21	360	Odisha	Kendrapada
+21	361	Odisha	Kendujhar
+21	362	Odisha	Khordha
+21	363	Odisha	Koraput
+21	364	Odisha	Malkangiri
+21	365	Odisha	Mayurbhanj
+21	366	Odisha	Nabarangpur
+21	367	Odisha	Nayagada
+21	368	Odisha	Nuapada
+21	369	Odisha	Puri
+21	370	Odisha	Rayagada
+21	371	Odisha	Sambalpur
+21	372	Odisha	Subarnapur
+21	373	Odisha	Sundaragada
+22	374	Chhattisgarh	Bastar
+22	375	Chhattisgarh	Bilaspur
+22	376	Chhattisgarh	Dakshin Bastar Dantewada
+22	377	Chhattisgarh	Dhamtari
+22	378	Chhattisgarh	Durg
+22	379	Chhattisgarh	Janjgir-Champa
+22	380	Chhattisgarh	Jashpur
+22	381	Chhattisgarh	Uttar Bastar Kanker
+22	382	Chhattisgarh	Kabeerdham
+22	383	Chhattisgarh	Korba
+22	384	Chhattisgarh	Korea
+22	385	Chhattisgarh	Mahasamund
+22	386	Chhattisgarh	Raigarh
+22	387	Chhattisgarh	Raipur
+22	388	Chhattisgarh	Rajnandgaon
+22	389	Chhattisgarh	Surguja
+22	636	Chhattisgarh	Bijapur
+22	637	Chhattisgarh	Narayanpur
+22	642	Chhattisgarh	Sukma
+22	643	Chhattisgarh	Kondagaon
+22	644	Chhattisgarh	Balodabazar-Bhatapara
+22	645	Chhattisgarh	Gariyaband
+22	646	Chhattisgarh	Balod
+22	647	Chhattisgarh	Mungeli
+22	648	Chhattisgarh	Surajpur
+22	649	Chhattisgarh	Balrampur-Ramanujganj
+22	650	Chhattisgarh	Bemetara
+22	734	Chhattisgarh	Gaurela-Pendra-Marwahi
+22	759	Chhattisgarh	Khairagarh-Chhuikhadan-Gandai
+22	760	Chhattisgarh	Manendragarh-Chirmiri-Bharatpur(M C B)
+22	761	Chhattisgarh	Mohla-Manpur-Ambagarh Chouki
+22	762	Chhattisgarh	Sakti
+22	763	Chhattisgarh	Sarangarh-Bilaigarh
+23	390	Madhya Pradesh	Anuppur
+23	391	Madhya Pradesh	Ashoknagar
+23	392	Madhya Pradesh	Balaghat
+23	393	Madhya Pradesh	Barwani
+23	394	Madhya Pradesh	Betul
+23	395	Madhya Pradesh	Bhind
+23	396	Madhya Pradesh	Bhopal
+23	397	Madhya Pradesh	Burhanpur
+23	398	Madhya Pradesh	Chhatarpur
+23	399	Madhya Pradesh	Chhindwara
+23	400	Madhya Pradesh	Damoh
+23	401	Madhya Pradesh	Datia
+23	402	Madhya Pradesh	Dewas
+23	403	Madhya Pradesh	Dhar
+23	404	Madhya Pradesh	Dindori
+23	405	Madhya Pradesh	Khandwa (East Nimar)
+23	406	Madhya Pradesh	Guna
+23	407	Madhya Pradesh	Gwalior
+23	408	Madhya Pradesh	Harda
+23	409	Madhya Pradesh	Narmadapuram
+23	410	Madhya Pradesh	Indore
+23	411	Madhya Pradesh	Jabalpur
+23	412	Madhya Pradesh	Jhabua
+23	413	Madhya Pradesh	Katni
+23	414	Madhya Pradesh	Khargone (West Nimar)
+23	415	Madhya Pradesh	Mandla
+23	416	Madhya Pradesh	Mandsaur
+23	417	Madhya Pradesh	Morena
+23	418	Madhya Pradesh	Narsimhapur
+23	419	Madhya Pradesh	Neemuch
+23	420	Madhya Pradesh	Panna
+23	421	Madhya Pradesh	Raisen
+23	422	Madhya Pradesh	Rajgarh
+23	423	Madhya Pradesh	Ratlam
+23	424	Madhya Pradesh	Rewa
+23	425	Madhya Pradesh	Sagar
+23	426	Madhya Pradesh	Satna
+23	427	Madhya Pradesh	Sehore
+23	428	Madhya Pradesh	Seoni
+23	429	Madhya Pradesh	Shahdol
+23	430	Madhya Pradesh	Shajapur
+23	431	Madhya Pradesh	Sheopur
+23	432	Madhya Pradesh	Shivpuri
+23	433	Madhya Pradesh	Sidhi
+23	434	Madhya Pradesh	Tikamgarh
+23	435	Madhya Pradesh	Ujjain
+23	436	Madhya Pradesh	Umaria
+23	437	Madhya Pradesh	Vidisha
+23	638	Madhya Pradesh	Singrauli
+23	639	Madhya Pradesh	Alirajpur
+23	667	Madhya Pradesh	Agar-Malwa
+23	722	Madhya Pradesh	Niwari
+23	766	Madhya Pradesh	MAUGANJ
+23	784	Madhya Pradesh	Maihar
+23	785	Madhya Pradesh	Pandhurna
+24	438	Gujarat	Ahmedabad
+24	439	Gujarat	Amreli
+24	440	Gujarat	Anand
+24	441	Gujarat	Banas Kantha
+24	442	Gujarat	Bharuch
+24	443	Gujarat	Bhavnagar
+24	444	Gujarat	Dangs
+24	445	Gujarat	Dahod
+24	446	Gujarat	Gandhinagar
+24	447	Gujarat	Jamnagar
+24	448	Gujarat	Junagadh
+24	449	Gujarat	Kachchh
+24	450	Gujarat	Kheda
+24	451	Gujarat	Mahesana
+24	452	Gujarat	Narmada
+24	453	Gujarat	Navsari
+24	454	Gujarat	Panch Mahals
+24	455	Gujarat	Patan
+24	456	Gujarat	Porbandar
+24	457	Gujarat	Rajkot
+24	458	Gujarat	Sabar Kantha
+24	459	Gujarat	Surat
+24	460	Gujarat	Surendranagar
+24	461	Gujarat	Vadodara
+24	462	Gujarat	Valsad
+24	641	Gujarat	Tapi
+24	668	Gujarat	Chhotaudepur
+24	669	Gujarat	Mahisagar
+24	672	Gujarat	Arvalli
+24	673	Gujarat	Morbi
+24	674	Gujarat	Devbhumi Dwarka
+24	675	Gujarat	Gir Somnath
+24	676	Gujarat	Botad
+24	789	Gujarat	Vav-Tharad
+27	466	Maharashtra	Ahilyanagar
+27	467	Maharashtra	Akola
+27	468	Maharashtra	Amravati
+27	469	Maharashtra	Chhatrapati Sambhajinagar
+27	470	Maharashtra	Beed
+27	471	Maharashtra	Bhandara
+27	472	Maharashtra	Buldhana
+27	473	Maharashtra	Chandrapur
+27	474	Maharashtra	Dhule
+27	475	Maharashtra	Gadchiroli
+27	476	Maharashtra	Gondia
+27	477	Maharashtra	Hingoli
+27	478	Maharashtra	Jalgaon
+27	479	Maharashtra	Jalna
+27	480	Maharashtra	Kolhapur
+27	481	Maharashtra	Latur
+27	482	Maharashtra	Mumbai
+27	483	Maharashtra	Mumbai Suburban
+27	484	Maharashtra	Nagpur
+27	485	Maharashtra	Nanded
+27	486	Maharashtra	Nandurbar
+27	487	Maharashtra	Nashik
+27	488	Maharashtra	Dharashiv
+27	489	Maharashtra	Parbhani
+27	490	Maharashtra	Pune
+27	491	Maharashtra	Raigad
+27	492	Maharashtra	Ratnagiri
+27	493	Maharashtra	Sangli
+27	494	Maharashtra	Satara
+27	495	Maharashtra	Sindhudurg
+27	496	Maharashtra	Solapur
+27	497	Maharashtra	Thane
+27	498	Maharashtra	Wardha
+27	499	Maharashtra	Washim
+27	500	Maharashtra	Yavatmal
+27	665	Maharashtra	Palghar
+28	502	Andhra Pradesh	Ananthapuramu
+28	503	Andhra Pradesh	Chittoor
+28	504	Andhra Pradesh	Y.S.R. Kadapa
+28	505	Andhra Pradesh	East Godavari
+28	506	Andhra Pradesh	Guntur
+28	510	Andhra Pradesh	Krishna
+28	511	Andhra Pradesh	Kurnool
+28	515	Andhra Pradesh	Sri Potti Sriramulu Nellore
+28	517	Andhra Pradesh	Prakasam
+28	519	Andhra Pradesh	Srikakulam
+28	520	Andhra Pradesh	Visakhapatnam
+28	521	Andhra Pradesh	Vizianagaram
+28	523	Andhra Pradesh	West Godavari
+28	743	Andhra Pradesh	Parvathipuram Manyam
+28	744	Andhra Pradesh	Anakapalli
+28	745	Andhra Pradesh	Alluri Sitharama Raju
+28	746	Andhra Pradesh	Kakinada
+28	747	Andhra Pradesh	Dr. B.R. Ambedkar Konaseema
+28	748	Andhra Pradesh	Eluru
+28	749	Andhra Pradesh	Ntr
+28	750	Andhra Pradesh	Bapatla
+28	751	Andhra Pradesh	Palnadu
+28	752	Andhra Pradesh	Tirupati
+28	753	Andhra Pradesh	Annamayya
+28	754	Andhra Pradesh	Sri Sathya Sai
+28	755	Andhra Pradesh	Nandyal
+28	790	Andhra Pradesh	Markapuram
+28	791	Andhra Pradesh	Polavaram
+29	524	Karnataka	Bagalkote
+29	525	Karnataka	Bengaluru Urban
+29	526	Karnataka	Bengaluru Rural
+29	527	Karnataka	Belagavi
+29	528	Karnataka	Ballari
+29	529	Karnataka	Bidar
+29	530	Karnataka	Vijayapura
+29	531	Karnataka	Chamarajanagar
+29	532	Karnataka	Chikkamagaluru
+29	533	Karnataka	Chitradurga
+29	534	Karnataka	Dakshina Kannada
+29	535	Karnataka	Davanagere
+29	536	Karnataka	Dharwad
+29	537	Karnataka	Gadag
+29	538	Karnataka	Kalaburagi
+29	539	Karnataka	Hassan
+29	540	Karnataka	Haveri
+29	541	Karnataka	Kodagu
+29	542	Karnataka	Kolar
+29	543	Karnataka	Koppal
+29	544	Karnataka	Mandya
+29	545	Karnataka	Mysuru
+29	546	Karnataka	Raichur
+29	547	Karnataka	Shivamogga
+29	548	Karnataka	Tumakuru
+29	549	Karnataka	Udupi
+29	550	Karnataka	Uttara Kannada
+29	630	Karnataka	Chikkaballapura
+29	631	Karnataka	Bengaluru South
+29	635	Karnataka	Yadgir
+29	738	Karnataka	Vijayanagara
+3	27	Punjab	Amritsar
+3	28	Punjab	Bathinda
+3	29	Punjab	Faridkot
+3	30	Punjab	Fatehgarh Sahib
+3	31	Punjab	Ferozepur
+3	32	Punjab	Gurdaspur
+3	33	Punjab	Hoshiarpur
+3	34	Punjab	Jalandhar
+3	35	Punjab	Kapurthala
+3	36	Punjab	Ludhiana
+3	37	Punjab	Mansa
+3	38	Punjab	Moga
+3	39	Punjab	Sri Muktsar Sahib
+3	40	Punjab	Shahid Bhagat Singh Nagar
+3	41	Punjab	Patiala
+3	42	Punjab	Rupnagar
+3	43	Punjab	Sangrur
+3	605	Punjab	Barnala
+3	608	Punjab	S.A.S Nagar
+3	609	Punjab	Tarn Taran
+3	651	Punjab	Fazilka
+3	662	Punjab	Pathankot
+3	737	Punjab	Malerkotla
+30	551	Goa	North Goa
+30	552	Goa	South Goa
+30	793	Goa	Kushavati
+31	553	Lakshadweep	Lakshadweep District
+32	554	Kerala	Alappuzha
+32	555	Kerala	Ernakulam
+32	556	Kerala	Idukki
+32	557	Kerala	Kannur
+32	558	Kerala	Kasaragod
+32	559	Kerala	Kollam
+32	560	Kerala	Kottayam
+32	561	Kerala	Kozhikode
+32	562	Kerala	Malappuram
+32	563	Kerala	Palakkad
+32	564	Kerala	Pathanamthitta
+32	565	Kerala	Thiruvananthapuram
+32	566	Kerala	Thrissur
+32	567	Kerala	Wayanad
+33	568	Tamil Nadu	Chennai
+33	569	Tamil Nadu	Coimbatore
+33	570	Tamil Nadu	Cuddalore
+33	571	Tamil Nadu	Dharmapuri
+33	572	Tamil Nadu	Dindigul
+33	573	Tamil Nadu	Erode
+33	574	Tamil Nadu	Kancheepuram
+33	575	Tamil Nadu	Kanniyakumari
+33	576	Tamil Nadu	Karur
+33	577	Tamil Nadu	Krishnagiri
+33	578	Tamil Nadu	Madurai
+33	579	Tamil Nadu	Nagapattinam
+33	580	Tamil Nadu	Namakkal
+33	581	Tamil Nadu	Perambalur
+33	582	Tamil Nadu	Pudukkottai
+33	583	Tamil Nadu	Ramanathapuram
+33	584	Tamil Nadu	Salem
+33	585	Tamil Nadu	Sivaganga
+33	586	Tamil Nadu	Thanjavur
+33	587	Tamil Nadu	The Nilgiris
+33	588	Tamil Nadu	Theni
+33	589	Tamil Nadu	Thiruvallur
+33	590	Tamil Nadu	Thiruvarur
+33	591	Tamil Nadu	Tiruchirappalli
+33	592	Tamil Nadu	Tirunelveli
+33	593	Tamil Nadu	Tiruvannamalai
+33	594	Tamil Nadu	Thoothukkudi
+33	595	Tamil Nadu	Vellore
+33	596	Tamil Nadu	Viluppuram
+33	597	Tamil Nadu	Virudhunagar
+33	610	Tamil Nadu	Ariyalur
+33	634	Tamil Nadu	Tiruppur
+33	729	Tamil Nadu	Kallakurichi
+33	730	Tamil Nadu	Chengalpattu
+33	731	Tamil Nadu	Ranipet
+33	732	Tamil Nadu	Tirupathur
+33	733	Tamil Nadu	Tenkasi
+33	735	Tamil Nadu	Mayiladuthurai
+34	598	Puducherry	Karaikal
+34	600	Puducherry	Puducherry
+35	602	Andaman And Nicobar Islands	South Andamans
+35	603	Andaman And Nicobar Islands	Nicobars
+35	632	Andaman And Nicobar Islands	North And Middle Andaman
+36	501	Telangana	Adilabad
+36	507	Telangana	Hyderabad
+36	508	Telangana	Karimnagar
+36	509	Telangana	Khammam
+36	512	Telangana	Mahabubnagar
+36	513	Telangana	Medak
+36	514	Telangana	Nalgonda
+36	516	Telangana	Nizamabad
+36	518	Telangana	Ranga Reddy
+36	522	Telangana	Warangal
+36	680	Telangana	Nirmal
+36	681	Telangana	Jagitial
+36	682	Telangana	Peddapalli
+36	683	Telangana	Rajanna Sircilla
+36	684	Telangana	Mancherial
+36	685	Telangana	Kamareddy
+36	686	Telangana	Hanumakonda
+36	687	Telangana	Jayashankar Bhupalapally
+36	688	Telangana	Mahabubabad
+36	689	Telangana	Jangoan
+36	690	Telangana	Bhadradri Kothagudem
+36	691	Telangana	Sangareddy
+36	692	Telangana	Siddipet
+36	693	Telangana	Wanaparthy
+36	694	Telangana	Nagarkurnool
+36	695	Telangana	Jogulamba Gadwal
+36	696	Telangana	Suryapet
+36	697	Telangana	Yadadri Bhuvanagiri
+36	698	Telangana	Vikarabad
+36	699	Telangana	Kumuram Bheem Asifabad
+36	700	Telangana	Medchal Malkajgiri
+36	720	Telangana	Mulugu
+36	721	Telangana	Narayanpet
+37	6	Ladakh	Kargil
+37	797	Ladakh	Sham
+37	798	Ladakh	Changthang
+37	799	Ladakh	Nubra
+37	800	Ladakh	Zanskar
+37	801	Ladakh	Drass
+37	802	Ladakh	Sankoo
+37	9	Ladakh	Leh Ladakh
+38	463	The Dadra And Nagar Haveli And Daman And Diu	Daman
+38	464	The Dadra And Nagar Haveli And Daman And Diu	Diu
+38	465	The Dadra And Nagar Haveli And Daman And Diu	Dadra And Nagar Haveli
+4	44	Chandigarh	Chandigarh
+5	45	Uttarakhand	Almora
+5	46	Uttarakhand	Bageshwar
+5	47	Uttarakhand	Chamoli
+5	48	Uttarakhand	Champawat
+5	49	Uttarakhand	Dehradun
+5	50	Uttarakhand	Haridwar
+5	51	Uttarakhand	Nainital
+5	52	Uttarakhand	Pauri Garhwal
+5	53	Uttarakhand	Pithoragarh
+5	54	Uttarakhand	Rudraprayag
+5	55	Uttarakhand	Tehri Garhwal
+5	56	Uttarakhand	Udham Singh Nagar
+5	57	Uttarakhand	Uttarkashi
+6	58	Haryana	Ambala
+6	59	Haryana	Bhiwani
+6	60	Haryana	Faridabad
+6	604	Haryana	Nuh
+6	61	Haryana	Fatehabad
+6	619	Haryana	Palwal
+6	62	Haryana	Gurugram
+6	63	Haryana	Hisar
+6	64	Haryana	Jhajjar
+6	65	Haryana	Jind
+6	66	Haryana	Kaithal
+6	67	Haryana	Karnal
+6	68	Haryana	Kurukshetra
+6	69	Haryana	Mahendragarh
+6	70	Haryana	Panchkula
+6	701	Haryana	Charkhi Dadri
+6	71	Haryana	Panipat
+6	72	Haryana	Rewari
+6	73	Haryana	Rohtak
+6	74	Haryana	Sirsa
+6	75	Haryana	Sonipat
+6	76	Haryana	Yamunanagar
+6	792	Haryana	Hansi
+7	670	Delhi	South East
+7	77	Delhi	Central
+7	78	Delhi	East
+7	79	Delhi	New Delhi
+7	794	Delhi	Outer North
+7	795	Delhi	Old Delhi
+7	796	Delhi	Central North
+7	80	Delhi	North
+7	81	Delhi	North East
+7	82	Delhi	North West
+7	83	Delhi	South
+7	84	Delhi	South West
+7	85	Delhi	West
+8	100	Rajasthan	Ganganagar
+8	101	Rajasthan	Hanumangarh
+8	102	Rajasthan	Jaipur
+8	103	Rajasthan	Jaisalmer
+8	104	Rajasthan	Jalore
+8	105	Rajasthan	Jhalawar
+8	106	Rajasthan	Jhunjhunu
+8	107	Rajasthan	Jodhpur
+8	108	Rajasthan	Karauli
+8	109	Rajasthan	Kota
+8	110	Rajasthan	Nagaur
+8	111	Rajasthan	Pali
+8	112	Rajasthan	Rajsamand
+8	113	Rajasthan	Sawai Madhopur
+8	114	Rajasthan	Sikar
+8	115	Rajasthan	Sirohi
+8	116	Rajasthan	Tonk
+8	117	Rajasthan	Udaipur
+8	629	Rajasthan	Pratapgarh
+8	767	Rajasthan	Deeg
+8	768	Rajasthan	Didwana-Kuchaman
+8	770	Rajasthan	Khairthal-Tijara
+8	772	Rajasthan	Phalodi
+8	774	Rajasthan	Beawar
+8	775	Rajasthan	Balotra
+8	777	Rajasthan	Salumbar
+8	782	Rajasthan	Kotputli-Behror
+8	86	Rajasthan	Ajmer
+8	87	Rajasthan	Alwar
+8	88	Rajasthan	Banswara
+8	89	Rajasthan	Baran
+8	90	Rajasthan	Barmer
+8	91	Rajasthan	Bharatpur
+8	92	Rajasthan	Bhilwara
+8	93	Rajasthan	Bikaner
+8	94	Rajasthan	Bundi
+8	95	Rajasthan	Chittorgarh
+8	96	Rajasthan	Churu
+8	97	Rajasthan	Dausa
+8	98	Rajasthan	Dholpur
+8	99	Rajasthan	Dungarpur
+9	118	Uttar Pradesh	Agra
+9	119	Uttar Pradesh	Aligarh
+9	120	Uttar Pradesh	Prayagraj
+9	121	Uttar Pradesh	Ambedkar Nagar
+9	122	Uttar Pradesh	Auraiya
+9	123	Uttar Pradesh	Azamgarh
+9	124	Uttar Pradesh	Baghpat
+9	125	Uttar Pradesh	Bahraich
+9	126	Uttar Pradesh	Ballia
+9	127	Uttar Pradesh	Balrampur
+9	128	Uttar Pradesh	Banda
+9	129	Uttar Pradesh	Bara Banki
+9	130	Uttar Pradesh	Bareilly
+9	131	Uttar Pradesh	Basti
+9	132	Uttar Pradesh	Bijnor
+9	133	Uttar Pradesh	Budaun
+9	134	Uttar Pradesh	Bulandshahr
+9	135	Uttar Pradesh	Chandauli
+9	136	Uttar Pradesh	Chitrakoot
+9	137	Uttar Pradesh	Deoria
+9	138	Uttar Pradesh	Etah
+9	139	Uttar Pradesh	Etawah
+9	140	Uttar Pradesh	Ayodhya
+9	141	Uttar Pradesh	Farrukhabad
+9	142	Uttar Pradesh	Fatehpur
+9	143	Uttar Pradesh	Firozabad
+9	144	Uttar Pradesh	Gautam Buddha Nagar
+9	145	Uttar Pradesh	Ghaziabad
+9	146	Uttar Pradesh	Ghazipur
+9	147	Uttar Pradesh	Gonda
+9	148	Uttar Pradesh	Gorakhpur
+9	149	Uttar Pradesh	Hamirpur
+9	150	Uttar Pradesh	Hardoi
+9	151	Uttar Pradesh	Jalaun
+9	152	Uttar Pradesh	Jaunpur
+9	153	Uttar Pradesh	Jhansi
+9	154	Uttar Pradesh	Amroha
+9	155	Uttar Pradesh	Kannauj
+9	156	Uttar Pradesh	Kanpur Dehat
+9	157	Uttar Pradesh	Kanpur Nagar
+9	158	Uttar Pradesh	Kaushambi
+9	159	Uttar Pradesh	Kheri
+9	160	Uttar Pradesh	Kushinagar
+9	161	Uttar Pradesh	Lalitpur
+9	162	Uttar Pradesh	Lucknow
+9	163	Uttar Pradesh	Hathras
+9	164	Uttar Pradesh	Mahrajganj
+9	165	Uttar Pradesh	Mahoba
+9	166	Uttar Pradesh	Mainpuri
+9	167	Uttar Pradesh	Mathura
+9	168	Uttar Pradesh	Mau
+9	169	Uttar Pradesh	Meerut
+9	170	Uttar Pradesh	Mirzapur
+9	171	Uttar Pradesh	Moradabad
+9	172	Uttar Pradesh	Muzaffarnagar
+9	173	Uttar Pradesh	Pilibhit
+9	174	Uttar Pradesh	Pratapgarh
+9	175	Uttar Pradesh	Rae Bareli
+9	176	Uttar Pradesh	Rampur
+9	177	Uttar Pradesh	Saharanpur
+9	178	Uttar Pradesh	Sant Kabir Nagar
+9	179	Uttar Pradesh	Bhadohi
+9	180	Uttar Pradesh	Shahjahanpur
+9	181	Uttar Pradesh	Shrawasti
+9	182	Uttar Pradesh	Siddharthnagar
+9	183	Uttar Pradesh	Sitapur
+9	184	Uttar Pradesh	Sonbhadra
+9	185	Uttar Pradesh	Sultanpur
+9	186	Uttar Pradesh	Unnao
+9	187	Uttar Pradesh	Varanasi
+9	633	Uttar Pradesh	Kasganj
+9	640	Uttar Pradesh	Amethi
+9	659	Uttar Pradesh	Sambhal
+9	660	Uttar Pradesh	Shamli
+9	661	Uttar Pradesh	Hapur

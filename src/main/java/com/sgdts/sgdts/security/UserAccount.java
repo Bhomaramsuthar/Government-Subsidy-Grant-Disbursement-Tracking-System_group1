@@ -13,6 +13,7 @@ public class UserAccount {
     @Column(nullable=false, unique=true, length=254) private String email;
     @ToString.Exclude @Column(nullable=false, length=100) private String passwordHash;
     @Enumerated(EnumType.STRING) @Column(nullable=false, length=40) private SgdtsRole role;
+    @Column(length=160) private String displayName;
     @Column(length=100) private String officerId;
     private UUID beneficiaryId;
     @Column(nullable=false) @Builder.Default private boolean active=true;

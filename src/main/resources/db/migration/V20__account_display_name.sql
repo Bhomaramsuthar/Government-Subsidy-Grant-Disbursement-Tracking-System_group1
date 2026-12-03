@@ -1,0 +1,1 @@
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS display_name VARCHAR(160);

@@ -23,18 +23,18 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
         join Scheme s on s.id=a.schemeId
         where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
           and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
-          and (:status is null or t.status=:status)
-          and (:stage is null or t.stage=:stage)
+          and (cast(:status as String) is null or t.status=:status)
+          and (cast(:stage as String) is null or t.stage=:stage)
           and (t.stage <> com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW
                or exists (select so.id from SanctionOrder so where so.applicationId=t.applicationId))
-          and (:applicationRef is null or lower(a.referenceNumber) like lower(concat('%',:applicationRef,'%')))
-          and (:beneficiaryName is null or lower(b.fullName) like lower(concat('%',:beneficiaryName,'%')))
-          and (:schemeName is null or lower(s.name) like lower(concat('%',:schemeName,'%')))
-          and (:location is null or lower(b.district) like lower(concat('%',:location,'%')) or lower(b.state) like lower(concat('%',:location,'%')))
-          and (:fromDate is null or a.submittedAt >= :fromDate)
-          and (:toDate is null or a.submittedAt <= :toDate)
-          and (:dueBefore is null or t.dueAt <= :dueBefore)
-          and (:priority is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
+          and (cast(:applicationRef as String) is null or (lower(cast(a.id as String)) = lower(cast(:applicationRef as String)) or lower(a.referenceNumber) like lower(concat('%',cast(:applicationRef as String),'%'))))
+          and (cast(:beneficiaryName as String) is null or lower(b.fullName) like lower(concat('%',cast(:beneficiaryName as String),'%')))
+          and (cast(:schemeName as String) is null or lower(s.name) like lower(concat('%',cast(:schemeName as String),'%')))
+          and (cast(:location as String) is null or lower(b.district) like lower(concat('%',cast(:location as String),'%')) or lower(b.state) like lower(concat('%',cast(:location as String),'%')))
+          and (cast(:fromDate as LocalDateTime) is null or a.submittedAt >= :fromDate)
+          and (cast(:toDate as LocalDateTime) is null or a.submittedAt <= :toDate)
+          and (cast(:dueBefore as LocalDateTime) is null or t.dueAt <= :dueBefore)
+          and (cast(:priority as String) is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
         """, countQuery="""
         select count(t) from VerificationTask t
         join GrantApplication a on a.id=t.applicationId
@@ -42,18 +42,18 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
         join Scheme s on s.id=a.schemeId
         where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
           and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
-          and (:status is null or t.status=:status)
-          and (:stage is null or t.stage=:stage)
+          and (cast(:status as String) is null or t.status=:status)
+          and (cast(:stage as String) is null or t.stage=:stage)
           and (t.stage <> com.sgdts.sgdts.verification.VerificationStage.FINANCE_REVIEW
                or exists (select so.id from SanctionOrder so where so.applicationId=t.applicationId))
-          and (:applicationRef is null or lower(a.referenceNumber) like lower(concat('%',:applicationRef,'%')))
-          and (:beneficiaryName is null or lower(b.fullName) like lower(concat('%',:beneficiaryName,'%')))
-          and (:schemeName is null or lower(s.name) like lower(concat('%',:schemeName,'%')))
-          and (:location is null or lower(b.district) like lower(concat('%',:location,'%')) or lower(b.state) like lower(concat('%',:location,'%')))
-          and (:fromDate is null or a.submittedAt >= :fromDate)
-          and (:toDate is null or a.submittedAt <= :toDate)
-          and (:dueBefore is null or t.dueAt <= :dueBefore)
-          and (:priority is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
+          and (cast(:applicationRef as String) is null or (lower(cast(a.id as String)) = lower(cast(:applicationRef as String)) or lower(a.referenceNumber) like lower(concat('%',cast(:applicationRef as String),'%'))))
+          and (cast(:beneficiaryName as String) is null or lower(b.fullName) like lower(concat('%',cast(:beneficiaryName as String),'%')))
+          and (cast(:schemeName as String) is null or lower(s.name) like lower(concat('%',cast(:schemeName as String),'%')))
+          and (cast(:location as String) is null or lower(b.district) like lower(concat('%',cast(:location as String),'%')) or lower(b.state) like lower(concat('%',cast(:location as String),'%')))
+          and (cast(:fromDate as LocalDateTime) is null or a.submittedAt >= :fromDate)
+          and (cast(:toDate as LocalDateTime) is null or a.submittedAt <= :toDate)
+          and (cast(:dueBefore as LocalDateTime) is null or t.dueAt <= :dueBefore)
+          and (cast(:priority as String) is null or (:priority='OVERDUE' and t.dueAt < :now and t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED)) or (:priority='ESCALATED' and t.status=com.sgdts.sgdts.verification.TaskStatus.ESCALATED) or (:priority='NORMAL' and t.status=com.sgdts.sgdts.verification.TaskStatus.PENDING and t.dueAt >= :now))
         """, nativeQuery=false)
     Page<VerificationTask> searchAssigned(@org.springframework.data.repository.query.Param("officerId") String officerId,
         @org.springframework.data.repository.query.Param("fieldCoordinator") boolean fieldCoordinator,

@@ -30,7 +30,30 @@ export function DisbursementTracking() {
       <p className="mt-1 text-sm text-slate-600">Schedule sanctioned tranches, check compliance, and record internal releases. No funds are transferred.</p></header>
     {isDemoDataMode ? <Panel title="Payment workspace"><p>Switch to backend mode and sign in as a finance officer to process a payment batch.</p></Panel> :
       <Workspace key={sessionUser?.id} finance={sessionUser?.role==='FINANCE_OFFICER'} identity={sessionUser?.id ?? ''}/>}
+    {sessionUser?.role==='FINANCE_OFFICER' && <PracticeDisbursement/>}
   </div>
+}
+
+function PracticeDisbursement() {
+  const [open,setOpen]=useState(false)
+  const [description,setDescription]=useState('Water pump purchase')
+  const [amount,setAmount]=useState('10000')
+  const [receipt,setReceipt]=useState<{description:string;amount:number;reference:string}|null>(null)
+  function create(event:FormEvent) {
+    event.preventDefault()
+    if (!description.trim() || !Number.isFinite(Number(amount)) || Number(amount)<=0 || Number(amount)>10000) return
+    setReceipt({description:description.trim(),amount:Number(amount),reference:'PRACTICE-'+crypto.randomUUID().slice(0,8).toUpperCase()})
+    setOpen(false)
+  }
+  return <Panel title="Practice disbursement">
+    <p className="text-sm text-slate-600">Sample sanctioned grant of ₹10,000. Practice entries last until you leave this page and are separate from application and payment records.</p>
+    {receipt && <p role="status"><strong>Practice disbursement created</strong> · {receipt.reference} · {receipt.description} · {formatCurrency(receipt.amount)}</p>}
+    {open ? <form onSubmit={create} className="max-w-md space-y-3">
+      <label className="block">Purpose<input className={field} value={description} required pattern=".*\S.*" onChange={e=>setDescription(e.target.value)}/></label>
+      <label className="block">Amount (₹)<input className={field} type="number" min="0.01" max="10000" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+      <Button type="submit">Create practice disbursement</Button>
+    </form> : <Button variant="outline" onClick={()=>setOpen(true)}>Start practice disbursement</Button>}
+  </Panel>
 }
 
 function Workspace({finance,identity}:{finance:boolean;identity:string}) {

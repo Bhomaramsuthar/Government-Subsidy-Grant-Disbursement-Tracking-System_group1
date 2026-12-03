@@ -53,8 +53,8 @@ public class SecurityConfig {
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/register",
-                        "/api/v1/auth/recovery/request", "/api/v1/auth/recovery/reset").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/jurisdictions", "/api/v1/auth/recovery").permitAll()
+                        "/api/v1/auth/recovery/request", "/api/v1/auth/recovery/reset", "/api/v1/auth/administrator-setup", "/api/v1/auth/local-setup").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/jurisdictions", "/api/v1/auth/recovery", "/api/v1/auth/administrator-setup", "/api/v1/auth/local-setup").permitAll()
                 .requestMatchers("/actuator/health/operations", "/actuator/health/operations/**").hasAnyRole("ADMINISTRATOR", "AUDITOR")
                 .requestMatchers("/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                 .requestMatchers("/actuator/**").hasAnyRole("ADMINISTRATOR", "AUDITOR")

@@ -56,12 +56,12 @@ class HistoricalOrderBrowserTest {
         String password=UUID.randomUUID().toString(), run=UUID.randomUUID().toString().substring(0,8);
         jdbc.update("insert into analytics_jurisdictions(id,state_code,district_code,state_name,district_name) values(?,?,?,?,?)",
                 UUID.randomUUID(), "HB", "SRC", "Historical Browser State", "Historical Browser District");
-        for(var role:List.of(SgdtsRole.ADMINISTRATOR,SgdtsRole.SANCTIONING_OFFICER,SgdtsRole.FINANCE_OFFICER)){
-            String officer=role==SgdtsRole.ADMINISTRATOR?null:role.name()+"-"+run;
+        for(var role:List.of(SgdtsRole.ADMINISTRATOR,SgdtsRole.SANCTIONING_OFFICER,SgdtsRole.FINANCE_OFFICER,SgdtsRole.FIELD_OFFICER,SgdtsRole.FIELD_VERIFICATION_OFFICER,SgdtsRole.DISTRICT_OFFICER,SgdtsRole.AUDITOR)){
+            String officer=(role==SgdtsRole.ADMINISTRATOR || role==SgdtsRole.AUDITOR)?null:role.name()+"-"+run;
             accounts.save(UserAccount.builder().email(role.name().toLowerCase()+"-"+run+"@example.test").role(role)
                     .officerId(officer).passwordHash(passwords.encode(password)).build());
             if(officer!=null) profiles.save(OfficerProfile.builder().officerId(officer).displayName(officer)
-                    .officerType(role==SgdtsRole.FINANCE_OFFICER?OfficerType.FINANCE_SANCTION:OfficerType.STATE_REVIEW)
+                    .officerType(switch(role){case FIELD_OFFICER -> OfficerType.FIELD_COORDINATOR; case FIELD_VERIFICATION_OFFICER -> OfficerType.FIELD_VERIFICATION; case DISTRICT_OFFICER -> OfficerType.DISTRICT_NODAL; case FINANCE_OFFICER -> OfficerType.FINANCE_SANCTION; default -> OfficerType.STATE_REVIEW;})
                     .stateCode("HB").districtCode("SRC").build());
         }
         var person=beneficiaries.save(Beneficiary.builder().fullName("Historical browser fixture").email(run+"@example.test")

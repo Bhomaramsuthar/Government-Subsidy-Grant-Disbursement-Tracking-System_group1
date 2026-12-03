@@ -86,6 +86,7 @@ public class VerificationService {
                 app.getRequestedAmount());
 
         stages = sanctionRoute(stages);
+        orderUpcomingReviews(stages, -1);
 
         VerificationWorkflow workflow = VerificationWorkflow.builder()
                 .applicationId(applicationId)
@@ -268,7 +269,7 @@ public class VerificationService {
         VerificationTask task=taskRepository.lockById(taskId).orElseThrow(()->new NotFoundException("Verification task",taskId));
         if(task.isTerminal()) throw new ConflictException("Cannot reassign a completed or cancelled task");
         boolean coordinatorOwnsThisStage=task.getStage()==VerificationStage.INITIAL_REVIEW && task.getAssignedOfficerId()!=null && task.getAssignedOfficerId().equalsIgnoreCase(actor.officerId());
-        boolean coordinatorOwnsThisCase=task.getStage()==VerificationStage.FIELD_VERIFICATION && taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream().anyMatch(previous->previous.getStage()==VerificationStage.INITIAL_REVIEW && previous.getStatus()==TaskStatus.COMPLETED && previous.getDecision()==Decision.APPROVE && actor.officerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
+        boolean coordinatorOwnsThisCase=actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && actor.officerId()!=null && task.getStage()==VerificationStage.FIELD_VERIFICATION && taskRepository.findByWorkflowIdOrderByCreatedAtAsc(task.getWorkflowId()).stream().anyMatch(previous->previous.getStage()==VerificationStage.INITIAL_REVIEW && previous.getStatus()==TaskStatus.COMPLETED && previous.getDecision()==Decision.APPROVE && actor.officerId().equalsIgnoreCase(previous.getAssignedOfficerId()));
         if(actor.role()==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER && !coordinatorOwnsThisStage && !coordinatorOwnsThisCase)
             throw new AccessDeniedException("A field coordinator may route only work from their assigned district case");
         if(officerProfiles==null) throw new BusinessException("Officer profile and jurisdiction registry is unavailable");
@@ -379,9 +380,19 @@ public class VerificationService {
 
     // ── private helpers ──────────────────────────────────────────────────────
 
+    private static void orderUpcomingReviews(List<String> route, int currentIndex) {
+        int field = route.indexOf("FIELD_VERIFICATION");
+        int district = route.indexOf("DISTRICT_REVIEW");
+        if (district > currentIndex && field > district) {
+            route.remove(field);
+            route.add(district, "FIELD_VERIFICATION");
+        }
+    }
+
     private void handleApprove(VerificationWorkflow workflow, VerificationTask task) {
         // Bring unfinished legacy routes into the new sequence before they can grant final approval.
         var route = sanctionRoute(workflow.getStages());
+        orderUpcomingReviews(route, workflow.getCurrentStageIndex());
         if (!route.equals(workflow.getStages())) workflow.setStages(route);
         if (!task.getStage().name().equals(workflow.currentStageName()) || !workflow.hasNextStage()) {
             throw new ConflictException("The task does not match the active workflow stage");

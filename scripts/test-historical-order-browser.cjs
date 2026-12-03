@@ -12,13 +12,55 @@ async function main(){
       page.on('pageerror',error=>console.error('Browser error:',error.message))
       page.on('response',response=>{if(response.status()>=400)console.log(response.status(),new URL(response.url()).pathname)})
       await page.goto(base+'/login')
+      const adminWorkspace=['ADMINISTRATOR','AUDITOR'].includes(role)
+      await page.getByRole('radio',{name:adminWorkspace?'Administrator':'Officer',exact:true}).check()
+      if (!adminWorkspace) await page.getByLabel('Officer type').selectOption(role)
       await page.getByLabel('Email').fill(role.toLowerCase()+'-'+run+'@example.test')
       await page.getByLabel('Password').fill(process.env.SGDTS_FIXTURE_PASSWORD)
       await page.getByRole('button',{name:'Sign in',exact:true}).click()
-      await page.waitForURL('**/dashboard')
+      await page.waitForURL(role==='AUDITOR'?'**/admin/reports':'**/dashboard')
       return page
     }
     const admin=await login('ADMINISTRATOR')
+    async function verifyPages(page,paths){
+      for(const path of paths){
+        const errors=[]
+        const inspect=response=>{
+          if(response.url().includes('/api/') && response.status()>=400) errors.push(response.status()+' '+new URL(response.url()).pathname)
+        }
+        page.on('response',inspect)
+        try{
+          await page.goto(base+path)
+          await page.waitForLoadState('networkidle')
+          assert.equal(new URL(page.url()).pathname,path)
+          assert.deepEqual(errors,[],path)
+        } finally {page.off('response',inspect)}
+      }
+    }
+    for(const role of ['FIELD_OFFICER','FIELD_VERIFICATION_OFFICER','DISTRICT_OFFICER']){
+      const page=await login(role)
+      const queue=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/officer/workspace/tasks')
+      await page.goto(base+'/officer/tasks')
+      assert.equal((await queue).status(),200,role+' task queue')
+      await page.getByRole('heading',{name:'Verification Task Queue'}).waitFor()
+      await verifyPages(page,['/officer/history','/officer/compliance',...(role==='DISTRICT_OFFICER'?['/officer/reports']:[])])
+      await page.close()
+    }
+    const auditor=await login('AUDITOR')
+    await verifyPages(auditor,['/admin/reports','/admin/compliance','/admin/audit'])
+    await auditor.goto(base+'/admin/users')
+    await auditor.getByText('Access denied',{exact:true}).waitFor()
+    await auditor.close()
+    await admin.goto(base+'/admin/compliance')
+    await admin.getByRole('button',{name:'Scheme rules'}).click()
+    await admin.waitForLoadState('networkidle')
+    await admin.getByLabel('Rule key').fill('PUMP_RECEIPT')
+    await admin.getByLabel('Title',{exact:true}).fill('Water pump receipt DEMO-101')
+    await admin.getByRole('button',{name:'Publish new rule version'}).click()
+    await admin.getByText(/New rule version published successfully/).waitFor()
+    await admin.reload()
+    await admin.getByRole('button',{name:'Scheme rules'}).click()
+    await admin.locator('input[value="PUMP_RECEIPT"]').waitFor()
     await admin.goto(base+'/admin/verification')
     await admin.getByPlaceholder('Application UUID...').fill(applicationId)
     await admin.getByRole('button',{name:'Inspect',exact:true}).click()
@@ -52,6 +94,7 @@ async function main(){
     await row.getByRole('button',{name:'Assign work'}).click()
     await row.getByRole('button',{name:'Reassign'}).waitFor()
     const finance=await login('FINANCE_OFFICER')
+    await verifyPages(finance,['/officer/disbursements','/officer/reports'])
     await finance.goto(base+'/officer/tasks')
     await finance.getByRole('row').filter({hasText:'BROWSER-'+run}).getByRole('button',{name:'Open workspace'}).click()
     await finance.getByRole('button',{name:'Validate sanction order'}).click()

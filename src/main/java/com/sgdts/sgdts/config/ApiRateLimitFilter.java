@@ -62,7 +62,7 @@ final class ApiRateLimitFilter extends OncePerRequestFilter {
         if (path.isEmpty()) path = request.getRequestURI().substring(request.getContextPath().length());
         if ("POST".equals(request.getMethod())) {
             switch (path) {
-                case "/api/v1/auth/login": return Group.LOGIN;
+                case "/api/v1/auth/login", "/api/v1/auth/administrator-setup", "/api/v1/auth/local-setup": return Group.LOGIN;
                 case "/api/v1/auth/register": return Group.REGISTRATION;
                 case "/api/v1/auth/recovery/request", "/api/v1/auth/recovery/reset",
                      "/api/v1/auth/password": return Group.RECOVERY;

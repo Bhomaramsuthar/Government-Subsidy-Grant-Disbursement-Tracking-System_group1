@@ -999,3 +999,5 @@ BEGIN
         END IF;
     END LOOP;
 END $private_utilizations$;
+
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS display_name VARCHAR(160);

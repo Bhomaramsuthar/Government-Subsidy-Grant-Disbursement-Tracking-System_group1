@@ -38,6 +38,7 @@ export const OfficerTaskWorkspace: React.FC = () => {
   if(isLoading)return <LoadingSpinner text="Loading assigned application record…" />
   if(error||!data)return <section className="rounded-xl border border-rose-200 bg-white p-8"><h1 className="text-lg font-bold text-slate-900">Task unavailable</h1><p className="mt-2 text-sm text-rose-700">{error instanceof Error?error.message:'This task could not be loaded.'}</p><Link className="mt-4 inline-block text-sm font-semibold text-blue-700" to="/officer/tasks">Return to work queue</Link></section>
   const task=data.task
+  const eligibilitySummary=readEligibilitySummary(data.eligibilityDetails)
   const fvo=officerRole==='FIELD_VERIFICATION_OFFICER'&&task.stage==='FIELD_VERIFICATION'
   const district=officerRole==='DISTRICT_OFFICER'&&task.stage==='DISTRICT_REVIEW'
   const coordinator=officerRole==='FIELD_OFFICER'&&task.stage==='FIELD_VERIFICATION'
@@ -47,7 +48,30 @@ export const OfficerTaskWorkspace: React.FC = () => {
   const checklistComplete=data.checklist.length>0&&data.checklist.every(x=>!x.mandatory||Boolean(x.result))
   return <div className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><Link to="/officer/tasks" className="text-xs font-semibold text-blue-700">← Work queue</Link><h1 className="mt-2 text-2xl font-bold text-slate-900">Application review workspace</h1><p className="mt-1 text-sm text-slate-500">{data.applicationReference} · {data.task.stage.replace(/_/g,' ')} · {data.beneficiaryName}</p></div><span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold">{task.status}</span></div>
-    <section className="grid gap-4 md:grid-cols-3"><article className="rounded-lg border bg-white p-4"><h2 className="text-xs font-bold uppercase text-slate-500">Beneficiary</h2><p className="mt-2 font-semibold">{data.beneficiaryName}</p><p className="text-sm text-slate-600">{data.beneficiaryPhone}</p><p className="mt-1 text-sm text-slate-600">{data.beneficiaryAddress}, {data.district}, {data.state}</p></article><article className="rounded-lg border bg-white p-4"><h2 className="text-xs font-bold uppercase text-slate-500">Application & scheme</h2><p className="mt-2 font-semibold">{data.schemeName}</p><p className="text-sm text-slate-600">Requested ₹{data.requestedAmount} · {data.applicationStatus}</p><p className="text-xs text-slate-500">{data.schemeDescription}</p></article><article className="rounded-lg border bg-white p-4"><h2 className="text-xs font-bold uppercase text-slate-500">Eligibility assessment</h2><p className="mt-2 font-semibold">{data.eligibilityOutcome||'Not assessed'}{data.eligibilityScore?` · ${data.eligibilityScore}%`:''}</p><p className="mt-1 break-words text-xs text-slate-500">{data.eligibilityDetails||'Assessment details are not available.'}</p></article></section>
+    <section className="grid items-start gap-3 md:grid-cols-3">
+      <article className="rounded-lg border bg-white p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">Beneficiary</h2>
+        <p className="mt-2 font-semibold text-slate-900">{data.beneficiaryName}</p>
+        <p className="mt-1 text-sm text-slate-600">{data.beneficiaryPhone}</p>
+        <p className="mt-1 text-sm leading-5 text-slate-600">{data.beneficiaryAddress}, {data.district}, {data.state}</p>
+      </article>
+      <article className="rounded-lg border bg-white p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">Application &amp; scheme</h2>
+        <p className="mt-2 font-semibold text-slate-900">{data.schemeName}</p>
+        <p className="mt-1 text-sm text-slate-600">Requested ₹{Number(data.requestedAmount).toLocaleString('en-IN')} · {data.applicationStatus.replaceAll('_',' ')}</p>
+        {data.schemeDescription && <p className="mt-2 text-sm leading-5 text-slate-500">{data.schemeDescription}</p>}
+      </article>
+      <article className="rounded-lg border bg-white p-4">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-slate-500">Eligibility assessment</h2>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-sm font-semibold text-emerald-800">{formatEligibilityOutcome(data.eligibilityOutcome)}</span>
+          {data.eligibilityScore && <span className="text-sm font-medium text-slate-700">Score {data.eligibilityScore}%</span>}
+        </div>
+        {eligibilitySummary.length > 0 && <ul className="mt-3 space-y-1.5 border-t pt-3 text-xs text-slate-600">
+          {eligibilitySummary.map(item => <li key={item.label} className="flex justify-between gap-3"><span>{item.label}</span><span className="text-right font-medium text-slate-800">{item.value}</span></li>)}
+        </ul>}
+      </article>
+    </section>
     <section className="rounded-lg border bg-white p-4"><h2 className="text-base font-bold">Submitted documents</h2><p className="mt-1 text-xs text-slate-500">Access is recorded. Only documents available to your assigned role and case are shown.</p>{data.documents.length?<div className="mt-3 divide-y">{data.documents.map(d=><div key={d.id} className="py-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-medium">{d.documentType} · {d.fileName} <span className="ml-1 rounded bg-slate-100 px-2 py-0.5 text-[10px]">v{d.versionNumber}{d.currentVersion?' · CURRENT':' · SUPERSEDED'}</span></p><p className="text-xs text-slate-500">{d.contentType} · {(d.fileSize/1024).toFixed(0)} KB · {new Date(d.uploadedAt).toLocaleString()} · {d.reviewStatus} · SHA-256 {d.sha256?.slice(0,12)}…</p>{d.rejectionReason&&<p className="mt-1 text-xs text-rose-700">Reason: {d.rejectionReason}</p>}</div><div className="flex gap-3"><button className="text-sm font-semibold text-blue-700" onClick={()=>void applicationDocumentsApi.open(task.applicationId,d.id,d.fileName)}>View / download</button><button className="text-sm font-semibold text-slate-700" onClick={async()=>setDocumentHistory(await applicationDocumentsApi.reviewHistory(task.applicationId,d.id))}>Review history</button></div></div>{d.currentVersion&&<div className="mt-2 grid gap-2 md:grid-cols-[180px_1fr_auto]"><select aria-label="Document review status" className={fieldClass} value={documentReviewStatus} onChange={e=>setDocumentReviewStatus(e.target.value)}><option value="UNDER_REVIEW">Under review</option><option value="VERIFIED">Verify evidence</option><option value="REJECTED">Reject evidence</option><option value="ADDITIONAL_INFORMATION_REQUIRED">Request more information</option></select><input className={fieldClass} value={documentReviewReason} onChange={e=>setDocumentReviewReason(e.target.value)} placeholder="Required review findings or correction request"/><Button size="sm" disabled={documentReview.isPending||documentReviewReason.trim().length<4} onClick={()=>documentReview.mutate({id:d.id,status:documentReviewStatus,reason:documentReviewReason.trim()})}>{documentReview.isPending?'Recording…':'Record review'}</Button></div>}</div>)}</div>:<p className="mt-2 text-sm text-slate-500">No supporting documents have been submitted.</p>}{documentHistory.length>0&&<div className="mt-3 rounded-lg bg-slate-50 p-3"><h3 className="text-xs font-bold uppercase">Document review history</h3>{documentHistory.map(h=><p key={h.id} className="mt-2 text-xs text-slate-600">v{h.documentVersion} · {h.status} · {h.actorRole} {h.actorId} · {new Date(h.recordedAt).toLocaleString()} · {h.reason}</p>)}</div>}{documentReview.error&&<p role="alert" className="mt-2 text-sm text-rose-700">{documentReview.error.message}</p>}</section>
     {coordinator&&<section className="rounded-lg border bg-white p-4"><h2 className="text-base font-bold">Coordinate field verification</h2><p className="mt-1 text-xs text-slate-500">Route the assigned case to an active field verification officer in your district. The backend validates the target profile and jurisdiction.</p><div className="mt-3 grid gap-3 md:grid-cols-3"><label className="text-xs font-semibold">Officer ID<input className={fieldClass} value={targetOfficer} onChange={e=>setTargetOfficer(e.target.value)} placeholder="Registered field verification officer ID"/></label><label className="text-xs font-semibold md:col-span-2">Reason<input className={fieldClass} value={assignReason} onChange={e=>setAssignReason(e.target.value)} placeholder="Required reason for assignment or transfer"/></label></div><Button className="mt-3" disabled={!targetOfficer||assignReason.trim().length<8||assign.isPending} onClick={()=>assign.mutate()}>{assign.isPending?'Assigning…':'Assign field work'}</Button></section>}
     {financialReview && <SanctionReview key={taskId} task={task} finance={officerRole==="FINANCE_OFFICER"} onSaved={refresh}/>}
@@ -63,4 +87,22 @@ export const OfficerTaskWorkspace: React.FC = () => {
     {apiError&&<p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-800">{apiError instanceof Error?apiError.message:'Action could not be saved.'}</p>}
     <section className="rounded-lg border bg-white p-4"><h2 className="text-base font-bold">Field visits · reports · decisions</h2><div className="mt-2 space-y-2">{data.visits.map(v=><p key={v.id} className="rounded bg-slate-50 p-3 text-sm"><b>Visit · {v.status}</b> · {v.location} · {new Date(v.scheduledAt).toLocaleString()} {v.observations&&<span className="block text-slate-600">{v.observations}</span>}</p>)}{data.reports.map(r=><p key={r.id} className="rounded bg-blue-50 p-3 text-sm"><b>Report v{r.version} · {r.outcome}</b> · {r.submittedBy}<span className="block text-slate-600">{r.findings}</span></p>)}{data.districtDecisions.map(d=><p key={d.id} className="rounded bg-amber-50 p-3 text-sm"><b>{d.action.replace(/_/g,' ')}</b> · {d.reviewerOfficerId} · {d.reason}</p>)}{!data.visits.length&&!data.reports.length&&!data.districtDecisions.length&&<p className="text-sm text-slate-500">No verification activity recorded yet.</p>}</div><h3 className="mt-5 text-xs font-bold uppercase text-slate-500">Audit trail</h3><div className="mt-2 max-h-64 space-y-2 overflow-auto">{data.auditHistory.map(e=><p key={e.id} className="border-l-2 border-slate-300 pl-3 text-xs"><b>{e.action.replace(/_/g,' ')}</b> · {e.actorId} ({e.actorRole}) · {new Date(e.occurredAt).toLocaleString()}<span className="block text-slate-600">{e.reason||e.outcome}</span></p>)}</div></section>
   </div>
+}
+
+function formatEligibilityOutcome(value?:string) {
+  if (!value) return 'Not assessed'
+  return value.toLowerCase().replaceAll('_',' ').replace(/\b\w/g, letter => letter.toUpperCase())
+}
+
+function readEligibilitySummary(details?:string):Array<{label:string;value:string}> {
+  if (!details) return []
+  try {
+    const parsed=JSON.parse(details) as {results?:Array<{criterionId?:string;passed?:boolean;reason?:string}>}
+    return (parsed.results??[]).filter(item=>item.criterionId).map(item=>({
+      label:(item.criterionId??'').replaceAll('_',' ').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase()),
+      value:item.reason?.trim() || (item.passed?'Met':'Not met'),
+    }))
+  } catch {
+    return []
+  }
 }

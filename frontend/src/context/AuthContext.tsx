@@ -24,7 +24,7 @@ interface AuthContextType {
   checkBackendStatus: () => Promise<boolean>
   authenticated: boolean
   sessionUser: AuthenticatedIdentity | null
-  signIn: (email: string, password: string) => Promise<void>
+  signIn: (email: string, password: string, workspace?: UserRole, officerRole?: BackendRole) => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -67,9 +67,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   })
   const authenticated = Boolean(sessionStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) && sessionUser)
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, workspace?: UserRole, officerRole?: BackendRole) => {
     const response = await apiClient.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 15000 })
     const { accessToken, user } = response.data.data
+    const accountWorkspace = user.role === 'ADMINISTRATOR' || user.role === 'AUDITOR' ? 'ADMIN'
+      : user.role === 'BENEFICIARY' ? 'BENEFICIARY' : 'OFFICER'
+    if ((workspace && workspace !== accountWorkspace) || (officerRole && officerRole !== user.role)) {
+      try {
+        await authTransport.post('/api/v1/auth/logout', {}, {
+          headers: { Authorization: `Bearer ${accessToken}` }, timeout: 5000,
+        })
+      } catch { /* The unused session expires on the server. */ }
+      if (workspace === 'OFFICER' && accountWorkspace === 'OFFICER') {
+        throw new Error('The selected officer type does not match this account. Check the officer type and email.')
+      }
+      const label = accountWorkspace === 'ADMIN' ? 'Administrator'
+        : accountWorkspace === 'BENEFICIARY' ? 'Beneficiary' : 'Officer'
+      throw new Error(`This account uses the ${label} workspace. Select it and sign in again.`)
+    }
     cache.clear()
     setCurrentBeneficiary(null)
     sessionStorage.setItem(STORAGE_KEY_ACCESS_TOKEN, accessToken)

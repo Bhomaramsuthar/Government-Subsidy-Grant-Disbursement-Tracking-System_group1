@@ -32,7 +32,7 @@ if (!env.DB_URL && !env.DB_USERNAME && !env.DB_PASSWORD) {
   console.warn('[dev-stack] Configure DB_URL, DB_USERNAME, and DB_PASSWORD in a project-root .env file (copy .env.example and replace its placeholders).')
 }
 
-const backend = run(isWindows ? 'mvnw.cmd' : './mvnw', ['spring-boot:run'], root)
+const backend = run(isWindows ? 'mvnw.cmd' : './mvnw', ['spring-boot:run', '-Dspring-boot.run.profiles=local-setup', '-Dspring-boot.run.arguments=--server.address=127.0.0.1'], root)
 const vite = run(isWindows ? 'npm.cmd' : 'npm', ['run', 'dev', '--', '--host', '127.0.0.1'], frontend)
 
 let compileTimer

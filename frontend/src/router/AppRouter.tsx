@@ -9,6 +9,7 @@ import { NotFoundPage } from '@/pages/not-found/NotFoundPage'
 import { PasswordRecoveryPage } from '@/pages/auth/PasswordRecoveryPage'
 import { RegistrationPage } from '@/pages/auth/RegistrationPage'
 import { NotificationCenter } from '@/pages/beneficiary/NotificationCenter'
+import { StaffSetupPage } from '@/pages/auth/StaffSetupPage'
 import { SignInPage } from '@/pages/auth/SignInPage'
 import { useAuth, BackendRole, UserRole } from '@/context/AuthContext'
 
@@ -65,6 +66,7 @@ export const AppRouter: React.FC = () => {
     <Routes>
       <Route path="/recover-password" element={<PasswordRecoveryPage />} />
       <Route path="/register" element={<RegistrationPage />} />
+      <Route path="/staff-setup" element={<StaffSetupPage />} />
       <Route path="/login" element={<SignInPage />} />
       <Route path="/" element={<AppLayout />}>
         {/* Default Redirect to Admin Dashboard */}

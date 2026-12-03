@@ -66,7 +66,7 @@ export const TaskQueue: React.FC = () => {
   const tasks = data?.content || []
   const sanctionQueue = !isDemoDataMode && sessionUser?.role === "SANCTIONING_OFFICER"
   const financeQueue = !isDemoDataMode && sessionUser?.role === "FINANCE_OFFICER"
-  const officerCategory = sanctionQueue ? "Sanctioning Officer" : financeQueue ? "Finance Officer" : officerId.includes('FIELD') ? 'Field Verification Officer'
+  const officerCategory = sanctionQueue ? "Sanctioning Officer" : financeQueue ? "Finance Officer" : sessionUser?.role === "FIELD_OFFICER" ? "Field Coordinator" : officerId.includes('FIELD') ? 'Field Verification Officer'
     : officerId.includes('BLOCK') ? 'Block Programme Officer'
     : officerId.includes('DISTRICT') ? 'District Nodal Officer'
     : officerId.includes('STATE') ? 'State Review Officer'

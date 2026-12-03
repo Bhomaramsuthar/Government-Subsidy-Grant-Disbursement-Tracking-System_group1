@@ -19,13 +19,13 @@ export function JurisdictionFields({ state, district, onChange, allowSaved = fal
 
   return <div className="grid gap-3 sm:grid-cols-2">
     <label className="text-sm font-medium">State or union territory
-      <select className={field} name="state" required value={state} onChange={event => onChange(event.target.value, '')}>
+      <select className={field} name="state" required aria-disabled={states.length === 0} value={state} onChange={event => onChange(event.target.value, '')}>
         <option value="">Select state</option>{states.map(value => <option key={value}>{value}</option>)}
       </select>
     </label>
     <label className="text-sm font-medium">District
-      <select className={field} name="district" required value={district} onChange={event => onChange(state, event.target.value)}>
-        <option value="">Select district</option>{districts.map(value => <option key={value}>{value}</option>)}
+      <select className={field} name="district" required aria-disabled={!state || districts.length === 0} value={district} onChange={event => onChange(state, event.target.value)}>
+        <option value="">{state ? "Select district" : "Select a state first"}</option>{districts.map(value => <option key={value}>{value}</option>)}
       </select>
     </label>
     {directory.isPending && <p role="status" className="text-sm">Loading jurisdictions…</p>}

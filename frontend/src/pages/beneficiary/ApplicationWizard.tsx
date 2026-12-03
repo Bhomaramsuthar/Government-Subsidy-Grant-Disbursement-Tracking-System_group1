@@ -115,6 +115,8 @@ export const ApplicationWizard: React.FC = () => {
     }
     if (!scheme || !beneficiaryId) return
 
+    let operation = 'saving your draft'
+    let savedDraftId = draftId
     try {
       setIsSubmitting(true)
 
@@ -122,12 +124,14 @@ export const ApplicationWizard: React.FC = () => {
       const saved = draftId
         ? await applicationsApi.updateDraft(draftId, details)
         : await applicationsApi.createDraft({ ...details, beneficiaryId, schemeId: scheme.id })
+      savedDraftId = saved.id
       hydrated.current = saved.id
       cache.setQueryData(['wizard-draft', saved.id], saved)
       setParams({ draft: saved.id }, { replace: true })
       void cache.invalidateQueries({ queryKey: ['my-applications'] })
       void cache.invalidateQueries({ queryKey: ['beneficiary'] })
 
+      operation = 'uploading the supporting document'
       for (const file of supportingFiles) {
         await applicationDocumentsApi.upload(saved.id, beneficiaryId, file, 'Beneficiary supporting evidence', '')
         setSupportingFiles(files => files.filter(pending => pending !== file))
@@ -139,6 +143,7 @@ export const ApplicationWizard: React.FC = () => {
       }
 
       // Step 2: Submit Draft (triggers automated post-submission eligibility review & verification workflow)
+      operation = 'submitting your saved draft'
       await applicationsApi.submitApplication(saved.id)
       void cache.invalidateQueries({ queryKey: ['beneficiary-metrics'] })
       void cache.invalidateQueries({ queryKey: ['beneficiary-inbox'] })
@@ -152,7 +157,7 @@ export const ApplicationWizard: React.FC = () => {
       // Navigate to Tracker
       navigate(`/beneficiary/applications/${saved.id}/track`)
     } catch (err) {
-      error(getErrorMessage(err), submit ? 'Submission error' : 'Draft save error')
+      error(getErrorMessage(err) + (savedDraftId ? ' · Draft ' + savedDraftId : ''), 'Error while ' + operation)
     } finally {
       setIsSubmitting(false)
     }
@@ -190,6 +195,24 @@ export const ApplicationWizard: React.FC = () => {
           <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Back to Scheme Dossier
         </Link>
       </div>
+
+      {(isDemoDataMode || import.meta.env.DEV) && step < 3 && (
+        <Button variant="outline" onClick={() => {
+          setRequestedAmount(Math.max(Number(scheme.minGrantAmount), Math.min(10000, Number(scheme.maxGrantAmount))))
+          setEligibilityData(previous => {
+            const answers = { ...previous }
+            for (const criterion of scheme.criteria ?? []) {
+              if (!answers[criterion.criterionId]?.trim()) {
+                const fallback = criterion.type.startsWith('NUMERIC') ? '1' : criterion.type === 'BOOLEAN' ? 'true' : 'Demo value'
+                answers[criterion.criterionId] = String(criterion.expectedValue ?? fallback)
+              }
+            }
+            return answers
+          })
+          setDeclarationAgreed(false)
+          success('Review the grant amount and eligibility answers before submitting.', 'Demo details filled')
+        }}>Autofill demo details</Button>
+      )}
 
       {/* Stepper Progress Bar */}
       <div className="grid grid-cols-3 gap-2">

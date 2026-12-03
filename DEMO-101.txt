@@ -1,0 +1,7 @@
+SAMPLE RECEIPT FOR CLASSROOM DEMONSTRATION
+Receipt number: DEMO-101
+Date: 2 December 2026
+Item: Water pump
+Quantity: 1
+Unit price: INR 10,000
+Total paid: INR 10,000

@@ -11,12 +11,12 @@ public interface OfficerProfileRepository extends JpaRepository<OfficerProfile, 
             select p from OfficerProfile p join UserAccount a on lower(p.officerId)=lower(a.officerId)
             where p.active=true and a.active=true
             and ((upper(p.stateCode)=upper(:state)
-                   and (:district is null or upper(p.districtCode)=upper(:district))
+                   and (cast(:district as String) is null or upper(p.districtCode)=upper(cast(:district as String)))
                    and (p.effectiveFrom is null or p.effectiveFrom<=:today)
                    and (p.effectiveUntil is null or p.effectiveUntil>=:today))
                 or exists (select x.id from OfficerJurisdiction x join AnalyticsJurisdiction j on j.id=x.districtId
                      where x.accountId=a.id and x.primaryAssignment=false and x.role=cast(a.role as String) and j.active=true
-                     and upper(j.stateCode)=upper(:state) and (:district is null or upper(j.districtCode)=upper(:district))
+                     and upper(j.stateCode)=upper(:state) and (cast(:district as String) is null or upper(j.districtCode)=upper(cast(:district as String)))
                      and x.effectiveFrom<=:today and (x.effectiveUntil is null or x.effectiveUntil>=:today)))
             and p.availability=com.sgdts.sgdts.verification.OfficerAvailability.AVAILABLE
             and (lower(p.displayName) like lower(concat('%',:search,'%'))

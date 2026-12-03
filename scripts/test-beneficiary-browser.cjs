@@ -80,7 +80,7 @@ async function main() {
     })()`), true, selector)
 
     await call('Page.navigate', { url: base + '/login' })
-    await loaded('Sign in to your workspace')
+    await loaded('Sign in to SGDTS')
     await until(() => click('a', 'Create a beneficiary account'), 'registration link')
     await loaded('Create a beneficiary account')
     await until(() => evaluate('[...document.querySelectorAll("select[name=state] option")].some(o=>o.value==="Maharashtra")'), 'state directory')
@@ -94,11 +94,6 @@ async function main() {
     await fill('select[name=district]', 'Pune')
     await fill('input[name=password]', process.env.SGDTS_FIXTURE_PASSWORD)
     await until(() => click('button', 'Create account'), 'create account button')
-    await loaded('Account created. You can sign in now.')
-
-    await fill('input[type=email]', email)
-    await fill('input[type=password]', process.env.SGDTS_FIXTURE_PASSWORD)
-    await until(() => click('button', 'Sign in'), 'sign in button')
     await loaded('Welcome, Browser Beneficiary')
     assert.equal(await evaluate('location.pathname'), '/beneficiary/dashboard')
     await until(() => click('a', 'Browse Subsidy Schemes'), 'scheme navigation link')
@@ -135,9 +130,8 @@ async function main() {
     if (adminEmail) {
       await call('Page.navigate', { url: base + '/admin/users' })
       await loaded('Access denied')
-      await evaluate('localStorage.clear()')
-      await call('Page.navigate', { url: base + '/login' })
-      await loaded('Sign in to your workspace')
+      await until(() => click('button', 'Sign out'), 'beneficiary sign out')
+      await loaded('Sign in to SGDTS')
       await fill('input[type=email]', adminEmail)
       await fill('input[type=password]', process.env.SGDTS_FIXTURE_PASSWORD)
       await until(() => click('button', 'Sign in'), 'administrator sign in')

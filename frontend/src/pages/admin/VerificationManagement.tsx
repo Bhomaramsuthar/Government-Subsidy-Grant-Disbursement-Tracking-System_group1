@@ -1,3 +1,4 @@
+import { Input } from '@/components/ui/Input'
 import React, { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -9,7 +10,6 @@ import { officerWorkspaceApi } from '@/api/officerWorkspace'
 import { useAuth } from '@/context/AuthContext'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { formatDate, formatCurrency } from '@/lib/utils'
@@ -28,10 +28,9 @@ export const VerificationManagement: React.FC = () => {
   const [checklistForm,setChecklistForm]=useState({taskId:'',key:'',requirementName:'',description:'',instructions:'',mandatory:true})
   const {isDemoDataMode}=useAuth()
   const [jurisdiction, setJurisdiction] = useState({ state: '', district: '' })
-  const [officerSearch, setOfficerSearch] = useState('')
   const {data:profiles=[], isFetching: loadingOfficers, error: officerError}=useQuery({
-    queryKey:['officer-profiles',jurisdiction,officerSearch],
-    queryFn:()=>officerWorkspaceApi.profiles(jurisdiction.state,jurisdiction.district,officerSearch),
+    queryKey:['officer-profiles',jurisdiction],
+    queryFn:()=>officerWorkspaceApi.profiles(jurisdiction.state,jurisdiction.district,''),
     enabled:!isDemoDataMode && !!jurisdiction.state,
   })
 
@@ -61,6 +60,8 @@ export const VerificationManagement: React.FC = () => {
     ['OFFICER-FINANCE', 'Finance Sanction Officer · Maker'], ['OFFICER-FINANCE-02', 'Finance Sanction Officer · Checker'], ['OFFICER-001', 'General Verification Officer'],
   ]
   const officersForStage=(stage:string):[string,string][]=>{const type=stage==='INITIAL_REVIEW'?'FIELD_COORDINATOR':stage==='FIELD_VERIFICATION'?'FIELD_VERIFICATION':stage==='DISTRICT_REVIEW'?'DISTRICT_NODAL':stage==='SENIOR_APPROVAL'?'STATE_REVIEW':stage==='FINANCE_REVIEW'?'FINANCE_SANCTION':'';return isDemoDataMode?demoOfficers.filter(([id])=>type==='FIELD_COORDINATOR'?id.includes('FIELD'):type==='FIELD_VERIFICATION'?id.includes('FIELD'):type==='DISTRICT_NODAL'?id.includes('DISTRICT'):type==='STATE_REVIEW'?id.includes('STATE'):id.includes('FINANCE')):profiles.filter(p=>p.active&&p.officerType===type).map(p=>[p.officerId,`${p.displayName} · ${p.officerType.replace(/_/g,' ')}`] as [string,string])}
+  const openTask = workflow?.tasks?.find(task => task.status === 'PENDING' || task.status === 'ESCALATED')
+  const available = openTask ? officersForStage(openTask.stage) : []
   const checklistMutation=useMutation({mutationFn:()=>officerWorkspaceApi.configureChecklist(checklistForm.taskId||workflow?.tasks?.find(t=>t.stage==='FIELD_VERIFICATION')?.id||workflow?.tasks?.[0]?.id||'',checklistForm.key,checklistForm),onSuccess:()=>{client.invalidateQueries({queryKey:['admin-workflow-inspect',selectedAppId]});toast.success('Requirement saved for this scheme and new verification tasks.','Checklist updated')},onError:(e:Error)=>toast.error(e.message,'Checklist update failed')})
 
   return (
@@ -151,10 +152,18 @@ export const VerificationManagement: React.FC = () => {
                 setJurisdiction({state,district})
                 setOfficerByTask({})
               }} />
-              <Input label="Find available officer" value={officerSearch} onChange={e=>setOfficerSearch(e.target.value)} />
+              <label className="text-xs font-semibold text-slate-700">Available officers for this stage
+                <select className="mt-1 block w-full rounded border bg-white p-2 text-sm"
+                  disabled={!openTask || !available.length || loadingOfficers}
+                  value={openTask ? officerByTask[openTask.id] ?? openTask.assignedOfficerId ?? '' : ''}
+                  onChange={e => openTask && setOfficerByTask(old => ({...old, [openTask.id]: e.target.value}))}>
+                  <option value="">{!jurisdiction.state ? 'Choose a jurisdiction' : loadingOfficers ? 'Loading officers…' : available.length ? 'Choose an available officer' : 'No available officer for this stage'}</option>
+                  {available.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
               {loadingOfficers && <p role="status">Loading available officers…</p>}
               {officerError && <p role="alert">{officerError.message}</p>}
-              {jurisdiction.state && !loadingOfficers && !officerError && profiles.length===0 && <p>No eligible officers match this search.</p>}
+              {jurisdiction.state && !loadingOfficers && !officerError && profiles.length===0 && <p>No available officers cover this jurisdiction. Check officer coverage in Users and Officers.</p>}
             </div>}
             {!isDemoDataMode && <CaseLocalityForm key={selectedAppId} application={selectedAppId} />}
           </CardHeader>
@@ -173,7 +182,7 @@ export const VerificationManagement: React.FC = () => {
                 {/* Individual Tasks Table */}
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
-                    Executed Verification Tasks ({workflow.tasks?.length || 0})
+                    Verification Tasks ({workflow.tasks?.length || 0})
                   </h4>
                   <div className="border border-slate-200 rounded-lg overflow-hidden text-xs">
                     <table className="w-full text-left text-slate-600">
@@ -197,7 +206,7 @@ export const VerificationManagement: React.FC = () => {
                             <td className="px-4 py-3 font-mono text-slate-600">
                               <span>{t.assignedOfficerType?.replace(/_/g, ' ') || (t.assignedOfficerId ? 'Officer' : 'Unassigned')}</span><br/><span className="text-[10px] text-slate-400">{t.assignedOfficerId || 'No officer selected'}</span>
                             </td>
-                            <td className="px-4 py-3"><div className="flex min-w-72 flex-col gap-2"><div className="flex gap-2"><select className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" value={officerByTask[t.id] ?? t.assignedOfficerId ?? ''} onChange={e=>setOfficerByTask(old=>({...old,[t.id]:e.target.value}))}><option value="">Select registered officer</option>{officersForStage(t.stage).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><Button size="sm" variant="outline" disabled={assignmentMutation.isPending || t.status==='COMPLETED' || t.status==='CANCELLED' || !(officerByTask[t.id]??t.assignedOfficerId) || (reasonByTask[t.id]||'').trim().length<8} onClick={()=>assignmentMutation.mutate({taskId:t.id,officerId:officerByTask[t.id] ?? t.assignedOfficerId!,reason:reasonByTask[t.id]})}>{t.assignedOfficerId?'Reassign':'Assign work'}</Button></div><input className="rounded border border-slate-300 px-2 py-1 text-xs" placeholder="Required reason (at least 8 characters)" value={reasonByTask[t.id]||''} onChange={e=>setReasonByTask(old=>({...old,[t.id]:e.target.value}))}/></div></td>
+                            <td className="px-4 py-3"><div className="flex min-w-72 flex-col gap-2"><div className="flex gap-2"><select aria-label={`Registered officer for ${t.stage}`} disabled={!officersForStage(t.stage).length || t.status==='COMPLETED' || t.status==='CANCELLED'} className="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1.5 text-xs" value={officerByTask[t.id] ?? t.assignedOfficerId ?? ''} onChange={e=>setOfficerByTask(old=>({...old,[t.id]:e.target.value}))}><option value="">Select registered officer</option>{officersForStage(t.stage).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select><Button size="sm" variant="outline" disabled={assignmentMutation.isPending || t.status==='COMPLETED' || t.status==='CANCELLED' || !(officerByTask[t.id]??t.assignedOfficerId) || (reasonByTask[t.id]||'').trim().length<8} onClick={()=>assignmentMutation.mutate({taskId:t.id,officerId:officerByTask[t.id] ?? t.assignedOfficerId!,reason:reasonByTask[t.id]})}>{t.assignedOfficerId?'Reassign':'Assign work'}</Button></div><input className="rounded border border-slate-300 px-2 py-1 text-xs" placeholder="Required reason (at least 8 characters)" value={reasonByTask[t.id]||''} onChange={e=>setReasonByTask(old=>({...old,[t.id]:e.target.value}))}/></div></td>
                             <td className="px-4 py-3">
                               <StatusBadge status={t.status} type="task" />
                             </td>
@@ -220,7 +229,7 @@ export const VerificationManagement: React.FC = () => {
                     </table>
                   </div>
                 </div>
-                <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4"><h4 className="text-sm font-bold text-slate-900">Scheme field verification checklist</h4><p className="mt-1 text-xs text-slate-600">Checklist definitions are stored against this application's scheme and are copied into new field verification tasks.</p><div className="mt-3 grid gap-2 md:grid-cols-2"><select className="rounded border bg-white px-3 py-2 text-xs" value={checklistForm.taskId||workflow.tasks?.find(t=>t.stage==='FIELD_VERIFICATION')?.id||workflow.tasks?.[0]?.id||''} onChange={e=>setChecklistForm(p=>({...p,taskId:e.target.value}))}>{workflow.tasks?.map(t=><option key={t.id} value={t.id}>{t.stage.replace(/_/g,' ')} · {t.id.slice(0,8)}</option>)}</select><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Checklist item key, e.g. LAND_RECORD" value={checklistForm.key} onChange={e=>setChecklistForm(p=>({...p,key:e.target.value}))}/><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Requirement name" value={checklistForm.requirementName} onChange={e=>setChecklistForm(p=>({...p,requirementName:e.target.value}))}/><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Description" value={checklistForm.description} onChange={e=>setChecklistForm(p=>({...p,description:e.target.value}))}/><textarea className="rounded border bg-white px-3 py-2 text-xs md:col-span-2" placeholder="Officer verification instructions" value={checklistForm.instructions} onChange={e=>setChecklistForm(p=>({...p,instructions:e.target.value}))}/></div><label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={checklistForm.mandatory} onChange={e=>setChecklistForm(p=>({...p,mandatory:e.target.checked}))}/> Mandatory before report submission</label><Button size="sm" className="mt-3" disabled={checklistMutation.isPending||!checklistForm.key.trim()||!checklistForm.requirementName.trim()||!workflow.tasks?.length} onClick={()=>{const targetTaskId=checklistForm.taskId||workflow.tasks?.find(t=>t.stage==='FIELD_VERIFICATION')?.id||workflow.tasks?.[0]?.id;if(targetTaskId)checklistMutation.mutate()}}>{checklistMutation.isPending?'Saving checklist…':'Save scheme checklist requirement'}</Button></div>
+                <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-4"><h4 className="text-sm font-bold text-slate-900">Scheme field verification checklist</h4><p className="mt-1 text-xs text-slate-600">Checklist definitions are stored against this application's scheme and are copied into new field verification tasks.</p><div className="mt-3 grid gap-2 md:grid-cols-2"><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Checklist item key, e.g. LAND_RECORD" value={checklistForm.key} onChange={e=>setChecklistForm(p=>({...p,key:e.target.value}))}/><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Requirement name" value={checklistForm.requirementName} onChange={e=>setChecklistForm(p=>({...p,requirementName:e.target.value}))}/><input className="rounded border bg-white px-3 py-2 text-xs" placeholder="Description" value={checklistForm.description} onChange={e=>setChecklistForm(p=>({...p,description:e.target.value}))}/><textarea className="rounded border bg-white px-3 py-2 text-xs md:col-span-2" placeholder="Officer verification instructions" value={checklistForm.instructions} onChange={e=>setChecklistForm(p=>({...p,instructions:e.target.value}))}/></div><label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" checked={checklistForm.mandatory} onChange={e=>setChecklistForm(p=>({...p,mandatory:e.target.checked}))}/> Mandatory before report submission</label><Button size="sm" className="mt-3" disabled={checklistMutation.isPending||!checklistForm.key.trim()||!checklistForm.requirementName.trim()||!workflow.tasks?.length} onClick={()=>{const targetTaskId=checklistForm.taskId||workflow.tasks?.find(t=>t.stage==='FIELD_VERIFICATION')?.id||workflow.tasks?.[0]?.id;if(targetTaskId)checklistMutation.mutate()}}>{checklistMutation.isPending?'Saving checklist…':'Save scheme checklist requirement'}</Button></div>
               </div>
             )}
           </CardContent>

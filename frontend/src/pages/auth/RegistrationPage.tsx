@@ -3,10 +3,12 @@ import { Link, useNavigate } from 'react-router-dom'
 import { apiClient, getErrorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { JurisdictionFields } from '@/pages/beneficiary/JurisdictionFields'
+import { useAuth } from '@/context/AuthContext'
 import { Input } from '@/components/ui/Input'
 
 export function RegistrationPage() {
   const navigate = useNavigate()
+  const { signIn } = useAuth()
   const [location, setLocation] = useState({ state: '', district: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -18,7 +20,12 @@ export function RegistrationPage() {
     setBusy(true)
     try {
       await apiClient.post('/api/v1/auth/register', { profile, password })
-      navigate('/login', { replace: true, state: { registered: true } })
+      try {
+        await signIn(String(profile.email).trim(), String(password), 'BENEFICIARY')
+        navigate('/', { replace: true })
+      } catch {
+        navigate('/login', { replace: true, state: { registered: true, email: profile.email } })
+      }
     } catch (failure) {
       setError(getErrorMessage(failure))
     } finally {
