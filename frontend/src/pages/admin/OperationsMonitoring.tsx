@@ -45,6 +45,7 @@ export function OperationsMonitoring() {
     queryKey: [...key, 'summary', params],
     queryFn: async () => (await apiClient.get<ApiResponse<Record<string, Record<string, number>>>>('/api/v1/operations', { params })).data.data,
     enabled: enabled && !escalations,
+    retry: false,
     refetchInterval: 60_000,
   })
   const tasks = useQuery({
@@ -53,6 +54,7 @@ export function OperationsMonitoring() {
       params: { ...params, page, escalations, sla: sla || undefined },
     })).data.data,
     enabled,
+    retry: false,
     refetchInterval: 60_000,
   })
   const acknowledge = useMutation({
@@ -85,7 +87,8 @@ export function OperationsMonitoring() {
     {invalidDates && <p role="alert">The end date must be on or after the start date.</p>}
     {[!escalations && summary.error, tasks.error, acknowledge.error].map((error, index) =>
       error ? <p key={index} role="alert">{getErrorMessage(error)}</p> : null)}
-    {enabled && (tasks.isPending || (!escalations && summary.isPending)) && <LoadingSpinner />}
+    {enabled && !tasks.error && (escalations || !summary.error) &&
+      (tasks.isPending || (!escalations && summary.isPending)) && <LoadingSpinner />}
     {!escalations && summary.data && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {Object.entries(summary.data).map(([heading, counts]) => <section key={heading} className="rounded-lg border bg-white p-4">
         <h2 className="font-semibold">{heading}</h2>

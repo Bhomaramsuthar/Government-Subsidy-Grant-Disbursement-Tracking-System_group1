@@ -171,6 +171,10 @@ class BeneficiaryPortalIntegrationTest {
         mvc.perform(patch(acknowledge).header("Authorization", fieldSession)).andExpect(status().isOk());
         mvc.perform(get("/api/v1/operations/tasks").header("Authorization", fieldSession).param("escalations", "true"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].escalationStatus").value("ACKNOWLEDGED"));
+        mvc.perform(get("/api/v1/operations/tasks").header("Authorization", fieldSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data").exists());
+        mvc.perform(get("/api/v1/operations").header("Authorization", fieldSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data['Active tasks by stage']").exists());
         mvc.perform(get("/api/v1/operations/tasks").header("Authorization", districtSession).param("escalations", "true"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
         mvc.perform(get("/api/v1/operations").header("Authorization", districtSession)
