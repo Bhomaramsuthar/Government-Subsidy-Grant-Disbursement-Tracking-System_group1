@@ -28,10 +28,14 @@ public class ConfiguredDocumentContentStorage implements DocumentContentStorage 
     public ConfiguredDocumentContentStorage(
             @Value("${sgdts.document-storage.supabase-url:}") String baseUrl,
             @Value("${sgdts.document-storage.supabase-service-key:}") String serviceKey,
-            @Value("${sgdts.document-storage.bucket:sgdts-private-documents}") String bucket) {
+            @Value("${sgdts.document-storage.bucket:sgdts-private-documents}") String bucket,
+            @Value("${sgdts.document-storage.required:false}") boolean required) {
         this.baseUrl = baseUrl.trim().replaceAll("/+$", "");
         this.bucket = bucket.trim();
         String key = serviceKey.trim();
+        if (required && this.baseUrl.isEmpty()) {
+            throw new IllegalStateException("Supabase Storage must be configured for this environment");
+        }
         if (this.baseUrl.isEmpty() != key.isEmpty() || !this.bucket.matches("[A-Za-z0-9_-]+")) {
             throw new IllegalStateException("Configure a valid Supabase storage URL, service key and bucket together");
         }
