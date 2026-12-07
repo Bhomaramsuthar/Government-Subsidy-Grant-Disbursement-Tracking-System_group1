@@ -2,6 +2,7 @@ services:
   - type: web
     name: sgdts-backend
     runtime: docker
+    plan: free
     branch: main
     autoDeployTrigger: commit
     rootDir: .
@@ -22,9 +23,9 @@ services:
       - key: SGDTS_AADHAAR_HMAC_KEY
         sync: false
       - key: SGDTS_CORS_ALLOWED_ORIGINS
-        sync: false
+        value: https://sgdts-frontend.vercel.app
       - key: SUPABASE_URL
-        sync: false
+        value: https://dhjbcxvoaxchtrpmvxvr.supabase.co
       - key: SUPABASE_STORAGE_SERVICE_KEY
         sync: false
       - key: SUPABASE_DOCUMENT_BUCKET
