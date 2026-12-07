@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS beneficiaries (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
+    aadhaar_fingerprint VARCHAR(64),
     phone VARCHAR(50) NOT NULL,
     address TEXT NOT NULL,
     district VARCHAR(100) NOT NULL,
@@ -60,6 +61,9 @@ CREATE TABLE IF NOT EXISTS beneficiaries (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_beneficiaries_aadhaar_fingerprint
+    ON beneficiaries(aadhaar_fingerprint) WHERE aadhaar_fingerprint IS NOT NULL;
 
 -- 5. Grant Applications Table
 CREATE TABLE IF NOT EXISTS grant_application (
@@ -936,6 +940,10 @@ ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalation_original_assi
 ALTER TABLE verification_tasks ADD COLUMN IF NOT EXISTS escalated_to VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_tasks_escalation_due ON verification_tasks(status, due_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_escalation_followup ON verification_tasks(status, escalation_level, escalated_at);
+
+ALTER TABLE beneficiaries ADD COLUMN IF NOT EXISTS aadhaar_fingerprint VARCHAR(64);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_beneficiaries_aadhaar_fingerprint
+    ON beneficiaries(aadhaar_fingerprint) WHERE aadhaar_fingerprint IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_audit_occurred ON operational_audit_events(occurred_at);
 CREATE INDEX IF NOT EXISTS idx_audit_actor ON operational_audit_events(actor_id, occurred_at);

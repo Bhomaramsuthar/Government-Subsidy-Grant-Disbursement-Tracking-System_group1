@@ -127,11 +127,16 @@ public class VerificationService {
     }
 
     public Page<TaskResponse> officerTasks(String officerId, com.sgdts.sgdts.security.SgdtsRole role, boolean active, Pageable pageable) {
-        if (role==com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER || role==com.sgdts.sgdts.security.SgdtsRole.SANCTIONING_OFFICER) {
-            var stage=role==com.sgdts.sgdts.security.SgdtsRole.FINANCE_OFFICER ? VerificationStage.FINANCE_REVIEW : VerificationStage.SENIOR_APPROVAL;
-            return taskRepository.findFinancialWorkspaceTasks(officerId,stage,active,pageable).map(TaskResponse::from);
-        }
-        return active ? getPendingTasks(officerId,pageable) : getTaskHistory(officerId,pageable);
+        VerificationStage roleStage=switch(role) {
+            case FIELD_VERIFICATION_OFFICER -> VerificationStage.FIELD_VERIFICATION;
+            case DISTRICT_OFFICER -> VerificationStage.DISTRICT_REVIEW;
+            case SANCTIONING_OFFICER -> VerificationStage.SENIOR_APPROVAL;
+            case FINANCE_OFFICER -> VerificationStage.FINANCE_REVIEW;
+            default -> null;
+        };
+        return taskRepository.searchAssigned(officerId, role==com.sgdts.sgdts.security.SgdtsRole.FIELD_OFFICER,
+                active, null, roleStage, null, null, null, null, null, null, null, null,
+                LocalDateTime.now(), pageable).map(TaskResponse::from);
     }
 
     public Page<TaskResponse> getPendingTasks(String officerId, Pageable pageable) {

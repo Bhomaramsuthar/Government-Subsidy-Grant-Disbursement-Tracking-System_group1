@@ -158,7 +158,9 @@ To run the backend directly, set the same variables in the terminal before start
 .\mvnw.cmd spring-boot:run
 ```
 
-For a local run with the `prod` profile against a fresh database initialized from `schema-supabase.sql`, enable Flyway and set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION=19` for the first startup. The consolidated schema already includes changes through V19. Remove both baseline overrides after Flyway records the baseline. For an existing database with a Flyway history, keep that history and run with the default validation settings.
+For a local run with the `prod` profile against a fresh database initialized from `schema-supabase.sql`, enable Flyway and set `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` and `SPRING_FLYWAY_BASELINE_VERSION=20` for the first startup. The consolidated schema already includes changes through V20. Remove both baseline overrides after Flyway records the baseline. For an existing database with a Flyway history, keep that history and run with the default validation settings.
+
+Set `SGDTS_AADHAAR_HMAC_KEY` to a stable secret of at least 32 characters before registering beneficiaries. The backend stores only a keyed fingerprint for duplicate detection; the raw Aadhaar number is not returned or persisted.
 
 The Spring Boot backend will start on **`http://localhost:8080`**. Spring Boot DevTools is included for development restarts.
 

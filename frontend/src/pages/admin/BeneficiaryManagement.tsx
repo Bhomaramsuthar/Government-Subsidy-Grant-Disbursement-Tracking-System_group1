@@ -35,6 +35,7 @@ import {
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Full name is required'),
+  aadhaarNumber: z.string().regex(/^[0-9]{12}$/, 'Enter a 12-digit Aadhaar number'),
   email: z.string().email('Valid email is required'),
   phone: z.string().min(10, 'Phone number must be at least 10 digits'),
   address: z.string().min(5, 'Address is required'),
@@ -99,6 +100,7 @@ export const BeneficiaryManagement: React.FC = () => {
     resolver: zodResolver(registerSchema),
     defaultValues: {
       fullName: '',
+      aadhaarNumber: '',
       email: '',
       phone: '',
       address: '',
@@ -312,6 +314,18 @@ export const BeneficiaryManagement: React.FC = () => {
             required
             error={regErrors.fullName?.message}
             {...regForm('fullName')}
+          />
+
+          <Input
+            label="Aadhaar Number"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={12}
+            placeholder="12-digit Aadhaar number"
+            helperText="Aadhaar is an identity document, not proof of citizenship. The full number is not returned by the API."
+            required
+            error={regErrors.aadhaarNumber?.message}
+            {...regForm('aadhaarNumber')}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

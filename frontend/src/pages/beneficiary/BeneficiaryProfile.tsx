@@ -19,6 +19,7 @@ import type { RegisterBeneficiaryRequest, UpdateBeneficiaryRequest } from '@/typ
 
 const citizenSchema = z.object({
   fullName: z.string().min(2, 'Full name is required'),
+  aadhaarNumber: z.string().regex(/^[0-9]{12}$/, 'Enter a 12-digit Aadhaar number'),
   email: z.string().email('Valid email is required'),
   phone: z.string().min(10, 'Valid phone number is required'),
   address: z.string().min(5, 'Address is required'),
@@ -285,6 +286,18 @@ export const BeneficiaryProfile: React.FC = () => {
                 required
                 error={errors.fullName?.message}
                 {...register('fullName')}
+              />
+
+              <Input
+                label="Aadhaar Number"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={12}
+                placeholder="12-digit Aadhaar number"
+                helperText="Aadhaar is an identity document, not proof of citizenship. The full number is not returned by the API."
+                required
+                error={errors.aadhaarNumber?.message}
+                {...register('aadhaarNumber')}
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

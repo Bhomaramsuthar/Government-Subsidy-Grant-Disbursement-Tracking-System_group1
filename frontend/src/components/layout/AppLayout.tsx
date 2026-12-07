@@ -14,7 +14,7 @@ export const AppLayout: React.FC = () => {
   if (!isDemoDataMode && !authenticated) return <Navigate to="/login" replace />
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
+    <div className="h-screen overflow-hidden bg-slate-50 flex flex-col text-slate-900">
       {/* Top Demo Context Bar */}
       <DemoRoleBar />
 
@@ -35,9 +35,9 @@ export const AppLayout: React.FC = () => {
       </div>
 
       {/* Body Layout: Sidebar + Main Content */}
-      <div className="flex-1 flex flex-col md:flex-row max-w-[100vw] overflow-x-hidden">
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row max-w-[100vw] overflow-hidden">
         {/* Desktop Sidebar */}
-        <div className="hidden md:block">
+        <div className="hidden md:block h-full min-h-0">
           <Sidebar />
         </div>
 
@@ -55,7 +55,7 @@ export const AppLayout: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto max-w-7xl mx-auto w-full">
+        <main className="min-w-0 min-h-0 flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto overscroll-contain max-w-7xl mx-auto w-full">
           <Outlet />
         </main>
       </div>

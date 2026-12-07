@@ -38,6 +38,7 @@ export function RegistrationPage() {
       <h1 className="mb-4 text-2xl font-bold">Create a beneficiary account</h1>
       <form onSubmit={register} className="grid gap-4 sm:grid-cols-2">
         <Input label="Full name" name="fullName" autoComplete="name" maxLength={255} required />
+        <Input label="Aadhaar number" name="aadhaarNumber" inputMode="numeric" autoComplete="off" maxLength={12} pattern="[0-9]{12}" helperText="Enter 12 digits. Aadhaar is an identity document, not proof of citizenship." required />
         <Input label="Date of birth" name="dateOfBirth" type="date" autoComplete="bday" required />
         <Input label="Email" name="email" type="email" autoComplete="email" maxLength={254} required />
         <Input label="Mobile number" name="phone" type="tel" autoComplete="tel" minLength={7} maxLength={20} required />

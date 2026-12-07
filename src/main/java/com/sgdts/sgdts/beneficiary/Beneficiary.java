@@ -29,6 +29,10 @@ public class Beneficiary {
     @Column(nullable = false, unique = true)
     private String email;
 
+    @Column(name = "aadhaar_fingerprint", length = 64, unique = true)
+    @lombok.ToString.Exclude
+    private String aadhaarFingerprint;
+
     @Column(nullable = false)
     private String phone;
 

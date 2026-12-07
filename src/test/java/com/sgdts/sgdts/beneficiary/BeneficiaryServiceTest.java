@@ -34,6 +34,9 @@ class BeneficiaryServiceTest {
     @Mock
     private BeneficiaryRepository beneficiaryRepository;
 
+    @Mock
+    private AadhaarFingerprintService aadhaarFingerprints;
+
     @InjectMocks
     private BeneficiaryService beneficiaryService;
 
@@ -60,6 +63,7 @@ class BeneficiaryServiceTest {
         registerRequest = RegisterBeneficiaryRequest.builder()
                 .fullName("Aarav Sharma")
                 .email("aarav.sharma@example.gov")
+                .aadhaarNumber("123456789012")
                 .phone("+91-9876543210")
                 .address("123 Civil Lines")
                 .district("Pune")
@@ -72,7 +76,9 @@ class BeneficiaryServiceTest {
     @DisplayName("Successfully register a new beneficiary with normalized email")
     void testRegisterSuccess() {
         when(beneficiaryRepository.findByEmail("aarav.sharma@example.gov")).thenReturn(Optional.empty());
-        when(beneficiaryRepository.save(any(Beneficiary.class))).thenReturn(sampleBeneficiary);
+        when(aadhaarFingerprints.fingerprint("123456789012")).thenReturn("a".repeat(64));
+        when(beneficiaryRepository.existsByAadhaarFingerprint("a".repeat(64))).thenReturn(false);
+        when(beneficiaryRepository.saveAndFlush(any(Beneficiary.class))).thenReturn(sampleBeneficiary);
 
         BeneficiaryResponse response = beneficiaryService.register(registerRequest);
 
@@ -81,7 +87,10 @@ class BeneficiaryServiceTest {
         assertThat(response.getEmail()).isEqualTo("aarav.sharma@example.gov");
         assertThat(response.getProfileStatus()).isEqualTo(ProfileStatus.ACTIVE);
         verify(beneficiaryRepository).findByEmail("aarav.sharma@example.gov");
-        verify(beneficiaryRepository).save(any(Beneficiary.class));
+        var saved = org.mockito.ArgumentCaptor.forClass(Beneficiary.class);
+        verify(beneficiaryRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getAadhaarFingerprint()).isEqualTo("a".repeat(64));
+        assertThat(response.toString()).doesNotContain("123456789012");
     }
 
     @Test
@@ -94,6 +103,18 @@ class BeneficiaryServiceTest {
                 .hasMessageContaining("already exists");
 
         verify(beneficiaryRepository, never()).save(any(Beneficiary.class));
+    }
+
+    @Test
+    @DisplayName("Reject duplicate Aadhaar fingerprints without persisting the second profile")
+    void testDuplicateAadhaarConflict() {
+        when(beneficiaryRepository.findByEmail("aarav.sharma@example.gov")).thenReturn(Optional.empty());
+        when(aadhaarFingerprints.fingerprint("123456789012")).thenReturn("a".repeat(64));
+        when(beneficiaryRepository.existsByAadhaarFingerprint("a".repeat(64))).thenReturn(true);
+
+        assertThatThrownBy(() -> beneficiaryService.register(registerRequest))
+                .isInstanceOf(ConflictException.class).hasMessageContaining("Aadhaar");
+        verify(beneficiaryRepository, never()).saveAndFlush(any(Beneficiary.class));
     }
 
     @Test

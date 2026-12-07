@@ -76,7 +76,7 @@ export const Sidebar: React.FC = () => {
   ]
 
   return (
-    <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0 min-h-[calc(100vh-6.5rem)] border-r border-slate-800">
+    <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col shrink-0 h-full min-h-0 border-r border-slate-800">
       <div className="p-4 border-b border-slate-800/80">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           {role === 'ADMIN'

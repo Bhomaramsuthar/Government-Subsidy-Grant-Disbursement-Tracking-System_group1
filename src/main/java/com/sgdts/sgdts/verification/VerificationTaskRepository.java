@@ -21,7 +21,15 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
         join GrantApplication a on a.id=t.applicationId
         join Beneficiary b on b.id=a.beneficiaryId
         join Scheme s on s.id=a.schemeId
-        where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
+        where ((:fieldCoordinator=false and lower(t.assignedOfficerId)=lower(:officerId))
+             or (:fieldCoordinator=true and (
+                 (t.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(t.assignedOfficerId)=lower(:officerId))
+                 or (t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (
+                     select previous.id from VerificationTask previous where previous.workflowId=t.workflowId
+                       and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW
+                       and lower(previous.assignedOfficerId)=lower(:officerId)
+                       and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED
+                       and previous.decision=com.sgdts.sgdts.verification.Decision.APPROVE)))))
           and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
           and (cast(:status as String) is null or t.status=:status)
           and (cast(:stage as String) is null or t.stage=:stage)
@@ -40,7 +48,15 @@ public interface VerificationTaskRepository extends JpaRepository<VerificationTa
         join GrantApplication a on a.id=t.applicationId
         join Beneficiary b on b.id=a.beneficiaryId
         join Scheme s on s.id=a.schemeId
-        where (lower(t.assignedOfficerId)=lower(:officerId) or (:fieldCoordinator=true and t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (select previous.id from VerificationTask previous where previous.workflowId=t.workflowId and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(previous.assignedOfficerId)=lower(:officerId) and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED)))
+        where ((:fieldCoordinator=false and lower(t.assignedOfficerId)=lower(:officerId))
+             or (:fieldCoordinator=true and (
+                 (t.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW and lower(t.assignedOfficerId)=lower(:officerId))
+                 or (t.stage=com.sgdts.sgdts.verification.VerificationStage.FIELD_VERIFICATION and exists (
+                     select previous.id from VerificationTask previous where previous.workflowId=t.workflowId
+                       and previous.stage=com.sgdts.sgdts.verification.VerificationStage.INITIAL_REVIEW
+                       and lower(previous.assignedOfficerId)=lower(:officerId)
+                       and previous.status=com.sgdts.sgdts.verification.TaskStatus.COMPLETED
+                       and previous.decision=com.sgdts.sgdts.verification.Decision.APPROVE)))))
           and (:activeOnly=false or t.status in (com.sgdts.sgdts.verification.TaskStatus.PENDING,com.sgdts.sgdts.verification.TaskStatus.ESCALATED))
           and (cast(:status as String) is null or t.status=:status)
           and (cast(:stage as String) is null or t.stage=:stage)

@@ -17,5 +17,7 @@ public interface BeneficiaryRepository extends JpaRepository<Beneficiary, UUID> 
 
     Optional<Beneficiary> findByEmail(String email);
 
+    boolean existsByAadhaarFingerprint(String aadhaarFingerprint);
+
     Page<Beneficiary> findByProfileStatus(ProfileStatus status, Pageable pageable);
 }

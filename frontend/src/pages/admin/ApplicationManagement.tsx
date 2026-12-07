@@ -1,5 +1,4 @@
 import React, { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, useQueries } from '@tanstack/react-query'
 import { applicationsApi } from '@/api/applications'
 import { beneficiariesApi } from '@/api/beneficiaries'
@@ -11,11 +10,12 @@ import { Input, Select } from '@/components/ui/Input'
 import { StatusBadge } from '@/components/common/StatusBadge'
 import { PaginationControl } from '@/components/common/PaginationControl'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { Modal } from '@/components/ui/Modal'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { useToast } from '@/components/ui/Toast'
 import { formatCurrency, formatDate } from '@/lib/utils'
-import type { ApplicationStatus } from '@/types/application'
+import type { ApplicationResponse, ApplicationStatus } from '@/types/application'
 import {
   FileSpreadsheet,
   Search,
@@ -36,6 +36,7 @@ export const ApplicationManagement: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | ''>('')
   const [page, setPage] = useState(0)
   const [pageSize] = useState(10)
+  const [inspectedApplication, setInspectedApplication] = useState<ApplicationResponse | null>(null)
 
   // Modals
   const [cancelModal, setCancelModal] = useState<{ isOpen: boolean; appId: string; refNum: string }>({
@@ -90,8 +91,11 @@ export const ApplicationManagement: React.FC = () => {
     queryKey: ['admin-beneficiary-name', app.beneficiaryId],
     queryFn: () => beneficiariesApi.getById(app.beneficiaryId),
   })) })
-  const beneficiaryNameById = new Map(applications.map((app, index) => [app.beneficiaryId, beneficiaryQueries[index]?.data?.fullName]))
+  const beneficiaryById = new Map(applications.map((app, index) => [app.beneficiaryId, beneficiaryQueries[index]?.data]))
+  const beneficiaryNameById = new Map([...beneficiaryById].map(([id, beneficiary]) => [id, beneficiary?.fullName]))
   const schemes = schemesData?.content || []
+  const inspectedScheme = inspectedApplication ? schemes.find(scheme => scheme.id === inspectedApplication.schemeId) : undefined
+  const inspectedBeneficiary = inspectedApplication ? beneficiaryById.get(inspectedApplication.beneficiaryId) : undefined
 
   return (
     <div className="space-y-6">
@@ -215,11 +219,9 @@ export const ApplicationManagement: React.FC = () => {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Link to={`/beneficiary/applications/${app.id}/track`}>
-                            <Button variant="outline" size="sm" className="h-8 text-xs">
-                              Inspect <ArrowRight className="h-3 w-3 ml-1" />
-                            </Button>
-                          </Link>
+                          <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setInspectedApplication(app)}>
+                            Inspect <ArrowRight className="h-3 w-3 ml-1" />
+                          </Button>
 
                           {/* Force Run Assessment if stuck */}
                           {app.status === 'ELIGIBILITY_REVIEW' && (
@@ -271,6 +273,42 @@ export const ApplicationManagement: React.FC = () => {
           )}
         </CardContent>
       </Card>
+
+      <Modal
+        isOpen={Boolean(inspectedApplication)}
+        onClose={() => setInspectedApplication(null)}
+        title="Application and scheme details"
+        description={inspectedApplication?.referenceNumber}
+        maxWidth="2xl"
+      >
+        {inspectedApplication && <div className="space-y-5 text-sm">
+          <section className="grid gap-3 sm:grid-cols-2">
+            <div><p className="text-xs font-semibold uppercase text-slate-500">Beneficiary</p><p className="mt-1 font-semibold">{inspectedBeneficiary?.fullName || 'Loading beneficiary…'}</p><p className="text-slate-600">{inspectedBeneficiary?.email || inspectedApplication.beneficiaryId}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-slate-500">Application status</p><div className="mt-1"><StatusBadge status={inspectedApplication.status} /></div><p className="mt-1 text-slate-600">{inspectedApplication.currentVerificationStage?.replace(/_/g, ' ') || 'No active review stage'}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-slate-500">Grant amount</p><p className="mt-1 font-semibold">{formatCurrency(inspectedApplication.requestedAmount)}</p></div>
+            <div><p className="text-xs font-semibold uppercase text-slate-500">Submitted</p><p className="mt-1">{formatDate(inspectedApplication.submittedAt || inspectedApplication.createdAt)}</p></div>
+          </section>
+          <section className="rounded-lg border border-slate-200 p-4">
+            <p className="text-xs font-semibold uppercase text-slate-500">Scheme · ruleset v{inspectedApplication.schemeConfigVersion}</p>
+            <h3 className="mt-1 font-semibold text-slate-900">{inspectedScheme?.name || inspectedApplication.schemeId}</h3>
+            {inspectedScheme?.description && <p className="mt-1 text-slate-600">{inspectedScheme.description}</p>}
+            {inspectedScheme && <p className="mt-2 text-slate-600">Scheme grant range: {formatCurrency(inspectedScheme.minGrantAmount)}–{formatCurrency(inspectedScheme.maxGrantAmount)}</p>}
+          </section>
+          {inspectedScheme?.criteria?.length ? <section>
+            <h3 className="font-semibold">Eligibility criteria</h3>
+            <ul className="mt-2 divide-y rounded-lg border border-slate-200">
+              {inspectedScheme.criteria.map(criterion => <li key={criterion.criterionId} className="flex flex-wrap justify-between gap-2 px-3 py-2">
+                <span>{criterion.description || criterion.criterionId.replace(/_/g, ' ')}</span>
+                <span className="text-slate-600">{criterion.type.replace(/_/g, ' ')} · {criterion.expectedValue ?? 'Required'}{criterion.mandatory ? ' · Mandatory' : ''}</span>
+              </li>)}
+            </ul>
+          </section> : null}
+          <section>
+            <h3 className="font-semibold">Workflow stages</h3>
+            <p className="mt-1 text-slate-600">{inspectedScheme?.routingRules?.[0]?.stages.map(stage => stage.replace(/_/g, ' ')).join(' → ') || 'Workflow stages are assigned after submission.'}</p>
+          </section>
+        </div>}
+      </Modal>
 
       {/* Cancel Confirmation */}
       <ConfirmDialog

@@ -23,6 +23,10 @@ public class RegisterBeneficiaryRequest {
     @Size(max = 254)
     private String email;
 
+    @NotBlank(message = "Aadhaar number is required")
+    @Pattern(regexp = "^[0-9]{12}$", message = "Aadhaar number must contain exactly 12 digits")
+    private String aadhaarNumber;
+
     @NotBlank(message = "Phone is required")
     @Pattern(regexp = "^[+0-9\\-\\s()]{7,20}$", message = "Phone must be valid")
     private String phone;

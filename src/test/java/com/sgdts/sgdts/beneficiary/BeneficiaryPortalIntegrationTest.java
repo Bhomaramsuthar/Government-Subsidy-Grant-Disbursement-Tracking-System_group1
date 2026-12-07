@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -121,6 +122,7 @@ class BeneficiaryPortalIntegrationTest {
                 .andExpect(jsonPath("$.data.events[0].label").value("DRAFT_CREATED"));
 
         var field = SanctionTestCase.principal(SgdtsRole.FIELD_VERIFICATION_OFFICER);
+        var coordinator = SanctionTestCase.principal(SgdtsRole.FIELD_OFFICER);
         var district = SanctionTestCase.principal(SgdtsRole.DISTRICT_OFFICER);
         var adminPassword = accounts.findByEmailIgnoreCase(email).orElseThrow().getPasswordHash();
         String adminEmail = "admin-" + UUID.randomUUID() + "@example.test";
@@ -129,17 +131,32 @@ class BeneficiaryPortalIntegrationTest {
         String adminSession = login(adminEmail, PASSWORD);
         accounts.save(UserAccount.builder().role(field.role()).email(field.email())
                 .officerId(field.officerId()).passwordHash(adminPassword).build());
+        accounts.save(UserAccount.builder().role(coordinator.role()).email(coordinator.email())
+                .officerId(coordinator.officerId()).passwordHash(adminPassword).build());
         accounts.save(UserAccount.builder().role(district.role()).email(district.email())
                 .officerId(district.officerId()).passwordHash(adminPassword).build());
         var supervisor = profiles.save(OfficerProfile.builder().officerId(district.officerId()).displayName("District supervisor")
                 .officerType(OfficerType.DISTRICT_NODAL).stateCode("MH").districtCode("PUN").build());
+        profiles.save(OfficerProfile.builder().officerId(coordinator.officerId()).displayName("Field coordinator")
+                .officerType(OfficerType.FIELD_COORDINATOR).stateCode("MH").districtCode("PUN").build());
         profiles.save(OfficerProfile.builder().officerId(field.officerId()).displayName("Field verifier")
                 .officerType(OfficerType.FIELD_VERIFICATION).stateCode("MH").districtCode("PUN")
                 .supervisorId(supervisor.getId()).build());
         String fieldSession = login(field.email(), PASSWORD);
+        String coordinatorSession = login(coordinator.email(), PASSWORD);
         String districtSession = login(district.email(), PASSWORD);
         var firstFieldTask = tasks.findByApplicationId(id).stream()
                 .filter(task -> task.getStage() == VerificationStage.FIELD_VERIFICATION).findFirst().orElseThrow();
+        tasks.save(VerificationTask.builder().workflowId(firstFieldTask.getWorkflowId()).applicationId(id)
+                .stage(VerificationStage.INITIAL_REVIEW).status(TaskStatus.COMPLETED)
+                .assignedOfficerId(coordinator.officerId()).assignedOfficerType(OfficerType.FIELD_COORDINATOR)
+                .decision(Decision.APPROVE).completedAt(LocalDateTime.now()).build());
+        mvc.perform(get("/api/v1/operations").header("Authorization", coordinatorSession))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data['Active tasks by stage']").exists());
+        mvc.perform(get("/api/v1/operations/tasks").header("Authorization", coordinatorSession))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/operations/tasks").header("Authorization", coordinatorSession)
+                        .param("escalations", "true")).andExpect(status().isOk());
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/v1/verification/tasks/" + firstFieldTask.getId() + "/reassign")
                             .header("Authorization", adminSession).param("officerId", field.officerId())
@@ -357,7 +374,12 @@ class BeneficiaryPortalIntegrationTest {
                 .content(json.writeValueAsBytes(Map.of("role", "ADMINISTRATOR", "password", PASSWORD, "profile",
                         Map.of("fullName", "Test Beneficiary", "email", email, "address", "5 Village Road",
                                 "state", "Maharashtra", "district", "Pune", "phone", "+91-9876543210",
-                                "dateOfBirth", "1990-01-01"))))).andExpect(status().isCreated());
+                                "aadhaarNumber", testAadhaar(), "dateOfBirth", "1990-01-01"))))).andExpect(status().isCreated());
+    }
+
+    private String testAadhaar() {
+        return String.format(Locale.ROOT, "%012d",
+                Math.floorMod(UUID.randomUUID().getLeastSignificantBits(), 1_000_000_000_000L));
     }
 
     private String login(String email, String password) throws Exception {

@@ -85,6 +85,7 @@ async function main() {
     await loaded('Create a beneficiary account')
     await until(() => evaluate('[...document.querySelectorAll("select[name=state] option")].some(o=>o.value==="Maharashtra")'), 'state directory')
     await fill('input[name=fullName]', 'Browser Beneficiary')
+    await fill('input[name=aadhaarNumber]', '812345678904')
     await fill('input[name=email]', email)
     await fill('input[name=phone]', '+91-9876543210')
     await fill('input[name=address]', '11 Browser Avenue')

@@ -177,7 +177,7 @@ public class OperationsMonitoringController {
             case FIELD_VERIFICATION_OFFICER -> " and lower(t.assigned_officer_id)=:officer and t.stage='FIELD_VERIFICATION'";
             case FIELD_OFFICER -> """
                     and (lower(t.assigned_officer_id)=:officer or (t.stage='FIELD_VERIFICATION' and exists
-                      (select 1 from verification_tasks initial where initial.workflow_id=t.workflow_id
+                      (select 1 from verification_tasks initial where initial.application_id=t.application_id
                        and initial.stage='INITIAL_REVIEW' and initial.status='COMPLETED' and initial.decision='APPROVE'
                        and lower(initial.assigned_officer_id)=:officer)))
                     """;

@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class BeneficiaryService {
 
     private final BeneficiaryRepository beneficiaryRepository;
+    private final AadhaarFingerprintService aadhaarFingerprints;
 
     public void lockForSubmission(UUID id) {
         beneficiaryRepository.findForUpdate(id).orElseThrow(() -> new NotFoundException("Beneficiary", id));
@@ -32,10 +34,15 @@ public class BeneficiaryService {
         if (beneficiaryRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new ConflictException("An account or profile already exists for this email");
         }
+        String fingerprint = aadhaarFingerprints.fingerprint(request.getAadhaarNumber());
+        if (beneficiaryRepository.existsByAadhaarFingerprint(fingerprint)) {
+            throw new ConflictException("A beneficiary with this Aadhaar number already exists");
+        }
 
         Beneficiary beneficiary = Beneficiary.builder()
                 .fullName(request.getFullName().trim())
                 .email(normalizedEmail)
+                .aadhaarFingerprint(fingerprint)
                 .phone(request.getPhone().trim())
                 .address(request.getAddress().trim())
                 .district(request.getDistrict().trim())
@@ -44,7 +51,12 @@ public class BeneficiaryService {
                 .profileStatus(ProfileStatus.ACTIVE)
                 .build();
 
-        Beneficiary saved = beneficiaryRepository.save(beneficiary);
+        Beneficiary saved;
+        try {
+            saved = beneficiaryRepository.saveAndFlush(beneficiary);
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException("A beneficiary with this email or Aadhaar number already exists");
+        }
         log.info("Registered beneficiary id={}", saved.getId());
         return BeneficiaryResponse.from(saved);
     }

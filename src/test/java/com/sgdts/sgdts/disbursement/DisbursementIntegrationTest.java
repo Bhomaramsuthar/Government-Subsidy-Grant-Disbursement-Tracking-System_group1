@@ -94,6 +94,7 @@ class DisbursementIntegrationTest {
         RegisterBeneficiaryRequest regReq = RegisterBeneficiaryRequest.builder()
                 .fullName("Pooja Sharma")
                 .email("pooja.sharma." + System.currentTimeMillis() + "@example.gov")
+                .aadhaarNumber("812345678903")
                 .phone("+91-9876500000")
                 .address("45 Green Valley Road")
                 .district("Pune")

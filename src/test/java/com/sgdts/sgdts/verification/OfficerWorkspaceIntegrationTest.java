@@ -36,6 +36,7 @@ class OfficerWorkspaceIntegrationTest {
     @Autowired VerificationChecklistRepository checklists; @Autowired FieldVisitRepository visits;
     @Autowired DistrictReviewRepository reviews; @Autowired VerificationAuditRepository audits;
     @Autowired OfficerProfileRepository profiles;
+    @Autowired SanctionOrderRepository sanctionOrders;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     org.springframework.mail.javamail.JavaMailSender mail;
@@ -290,6 +291,51 @@ class OfficerWorkspaceIntegrationTest {
         mvc.perform(get("/api/v1/officer/workspace/tasks/"+c.field().getId()).header("Authorization","Bearer "+other)).andExpect(status().isForbidden());
     }
 
+    @Test void everyOfficerRoleSeesItsOwnDashboardQueueAndHistory() throws Exception {
+        var roles = List.of(
+                new RoleStage(SgdtsRole.FIELD_OFFICER, VerificationStage.INITIAL_REVIEW, OfficerType.FIELD_COORDINATOR),
+                new RoleStage(SgdtsRole.FIELD_VERIFICATION_OFFICER, VerificationStage.FIELD_VERIFICATION, OfficerType.FIELD_VERIFICATION),
+                new RoleStage(SgdtsRole.DISTRICT_OFFICER, VerificationStage.DISTRICT_REVIEW, OfficerType.DISTRICT_NODAL),
+                new RoleStage(SgdtsRole.SANCTIONING_OFFICER, VerificationStage.SENIOR_APPROVAL, OfficerType.STATE_REVIEW),
+                new RoleStage(SgdtsRole.FINANCE_OFFICER, VerificationStage.FINANCE_REVIEW, OfficerType.FINANCE_SANCTION));
+        for (RoleStage role : roles) {
+            String officerId = role.role().name() + "-" + UUID.randomUUID();
+            CaseRecord c = createCase(null);
+            VerificationTask task;
+            if (role.role() == SgdtsRole.FIELD_VERIFICATION_OFFICER) {
+                task = c.field();
+                task.setAssignedOfficerId(officerId);
+                task.setAssignedOfficerType(role.officerType());
+                tasks.save(task);
+            } else {
+                task = tasks.save(VerificationTask.builder().workflowId(c.workflow().getId())
+                        .applicationId(c.application().getId()).stage(role.stage()).status(TaskStatus.PENDING)
+                        .assignedOfficerId(officerId).assignedOfficerType(role.officerType())
+                        .assignedAt(LocalDateTime.now()).dueAt(LocalDateTime.now().plusDays(2)).build());
+            }
+            if (role.role() == SgdtsRole.FINANCE_OFFICER) {
+                var beneficiary = beneficiaries.findById(c.application().getBeneficiaryId()).orElseThrow();
+                var scheme = schemes.findById(c.application().getSchemeId()).orElseThrow();
+                sanctionOrders.save(SanctionOrder.builder().applicationId(c.application().getId())
+                        .taskId(task.getId()).orderReference("SO-" + UUID.randomUUID())
+                        .applicationReference(c.application().getReferenceNumber()).beneficiaryName(beneficiary.getFullName())
+                        .schemeName(scheme.getName()).sanctionedAmount(c.application().getRequestedAmount())
+                        .sanctionedBy("TEST-ADMIN").sanctionedAt(LocalDateTime.now()).remarks("Test fixture")
+                        .decision("APPROVED").resultingStatus("APPROVED").existingPlan(false).build());
+            }
+            String bearer = "Bearer " + token(role.role(), officerId, null);
+            mvc.perform(get("/api/v1/officer/workspace/dashboard").header("Authorization", bearer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.assignedApplications").value(1))
+                    .andExpect(jsonPath("$.data.pendingTasks").value(1));
+            mvc.perform(get("/api/v1/officer/workspace/tasks").header("Authorization", bearer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                    .andExpect(jsonPath("$.data.content[0].taskId").value(task.getId().toString()));
+            mvc.perform(get("/api/v1/verification/history").header("Authorization", bearer))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1))
+                    .andExpect(jsonPath("$.data.content[0].id").value(task.getId().toString()));
+        }
+    }
+
     @Test void mandatoryChecklistAndVisitAreRequiredAndReportIsImmutableAndFlowsToDistrict() throws Exception {
         CaseRecord c=createCase("FVO-REPORT");String admin=token(SgdtsRole.ADMINISTRATOR,null,null);String fvo=token(SgdtsRole.FIELD_VERIFICATION_OFFICER,"FVO-REPORT",null);
         String requirement="{\"requirementName\":\"Address verification\",\"description\":\"Confirm applicant residence\",\"instructions\":\"Compare submitted proof with local records\",\"mandatory\":true}";
@@ -357,4 +403,5 @@ class OfficerWorkspaceIntegrationTest {
         assert tasks.findById(c.field().getId()).orElseThrow().getAssignedOfficerId()==null;
     }
     private record CaseRecord(GrantApplication application,VerificationWorkflow workflow,VerificationTask field){}
+    private record RoleStage(SgdtsRole role,VerificationStage stage,OfficerType officerType){}
 }

@@ -188,11 +188,9 @@ public class OfficerWorkspaceService {
     @Transactional(readOnly=true)
     public DashboardMetrics dashboard(AccountPrincipal actor){
         requireOfficer(actor);
-        List<VerificationTask> mine=tasks.findByAssignedOfficerIdIgnoreCaseOrderByCreatedAtDesc(actor.officerId());
-        if (actor.role()==SgdtsRole.FINANCE_OFFICER || actor.role()==SgdtsRole.SANCTIONING_OFFICER) {
-            var stage=actor.role()==SgdtsRole.FINANCE_OFFICER ? VerificationStage.FINANCE_REVIEW : VerificationStage.SENIOR_APPROVAL;
-            mine=tasks.findFinancialWorkspaceTasks(actor.officerId(),stage,false,Pageable.unpaged()).getContent();
-        }
+        VerificationStage roleStage=switch(actor.role()){case FIELD_VERIFICATION_OFFICER->VerificationStage.FIELD_VERIFICATION;case DISTRICT_OFFICER->VerificationStage.DISTRICT_REVIEW;case SANCTIONING_OFFICER->VerificationStage.SENIOR_APPROVAL;case FINANCE_OFFICER->VerificationStage.FINANCE_REVIEW;default->null;};
+        List<VerificationTask> mine=tasks.searchAssigned(actor.officerId(),actor.role()==SgdtsRole.FIELD_OFFICER,
+                false,null,roleStage,null,null,null,null,null,null,null,null,LocalDateTime.now(),Pageable.unpaged()).getContent();
         LocalDateTime now=LocalDateTime.now();
         long pending=mine.stream().filter(t->t.getStatus()==TaskStatus.PENDING).count();
         long completed=mine.stream().filter(t->t.getStatus()==TaskStatus.COMPLETED).count();

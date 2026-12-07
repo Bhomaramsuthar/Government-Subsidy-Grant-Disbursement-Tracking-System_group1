@@ -17,6 +17,7 @@ export interface BeneficiaryResponse {
 
 export interface RegisterBeneficiaryRequest {
   fullName: string
+  aadhaarNumber: string
   email: string
   phone: string
   address: string
