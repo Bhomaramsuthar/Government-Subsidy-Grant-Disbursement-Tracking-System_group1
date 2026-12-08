@@ -15,10 +15,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.client.RestClient;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.net.http.HttpClient;
+import java.util.List;
+import java.util.Map;
 
 @Service
 @Slf4j
@@ -33,11 +39,13 @@ public class PasswordRecoveryService {
     private final OperationalAuditService audit;
     private final String sender;
     private final URI page;
+    private final RestClient brevo;
 
     public PasswordRecoveryService(UserAccountRepository accounts, UserSessionRepository sessions, PasswordEncoder encoder,
             ObjectProvider<JavaMailSender> mail, @Qualifier("applicationTaskExecutor") TaskExecutor executor,
             ApplicationEventPublisher events, Clock clock, OperationalAuditService audit,
-            @Value("${sgdts.auth.recovery.from:}") String sender, @Value("${sgdts.auth.recovery.page:}") String page) {
+            @Value("${sgdts.auth.recovery.from:}") String sender, @Value("${sgdts.auth.recovery.page:}") String page,
+            @Value("${sgdts.auth.recovery.brevo-api-key:}") String brevoKey) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.encoder = encoder;
@@ -47,6 +55,15 @@ public class PasswordRecoveryService {
         this.clock = clock;
         this.audit = audit;
         this.sender = sender;
+        if (brevoKey.isBlank()) {
+            this.brevo = null;
+        } else {
+            var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            var factory = new JdkClientHttpRequestFactory(http);
+            factory.setReadTimeout(Duration.ofSeconds(10));
+            this.brevo = RestClient.builder().baseUrl("https://api.brevo.com")
+                    .requestFactory(factory).defaultHeader("api-key", brevoKey.trim()).build();
+        }
         this.page = page.isBlank() ? null : URI.create(page);
         if (this.page != null && (!"https".equalsIgnoreCase(this.page.getScheme()) || this.page.getHost() == null
                 || this.page.getUserInfo() != null || this.page.getQuery() != null || this.page.getFragment() != null)) {
@@ -55,7 +72,7 @@ public class PasswordRecoveryService {
     }
 
     public boolean enabled() {
-        return page != null && !sender.isBlank() && mail.getIfAvailable() != null;
+        return page != null && !sender.isBlank() && (brevo != null || mail.getIfAvailable() != null);
     }
 
     @Transactional
@@ -123,7 +140,15 @@ public class PasswordRecoveryService {
                             ? "Set your password using this one-time link within 24 hours. An administrator must then activate your account.\n"+link
                             : "Use this one-time link within 30 minutes to reset your password:\n"+link
                                 +"\nIf you did not request a reset, ignore this message.");
-                    mail.getObject().send(message);
+                    if (brevo == null) {
+                        mail.getObject().send(message);
+                    } else {
+                        brevo.post().uri("/v3/smtp/email").body(Map.of(
+                                "sender", Map.of("email", sender, "name", "SGDTS"),
+                                "to", List.of(Map.of("email", request.email())),
+                                "subject", message.getSubject(), "textContent", message.getText()))
+                                .retrieve().toBodilessEntity();
+                    }
                 } catch (RuntimeException failure) {
                     log.warn("SGDTS account email could not be delivered");
                     recordDelivery(request,"FAILED");

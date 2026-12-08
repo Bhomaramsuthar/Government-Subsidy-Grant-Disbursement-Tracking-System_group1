@@ -24,6 +24,10 @@ services:
         sync: false
       - key: SGDTS_CORS_ALLOWED_ORIGINS
         value: https://sgdts-frontend.vercel.app
+      - key: SGDTS_AUTH_RECOVERY_PAGE
+        value: https://sgdts-frontend.vercel.app/recover-password
+      - key: SGDTS_AUTH_RECOVERY_FROM
+        value: 24pardeshia@rbunagpur.in
       - key: SUPABASE_URL
         value: https://dhjbcxvoaxchtrpmvxvr.supabase.co
       - key: SUPABASE_STORAGE_SERVICE_KEY

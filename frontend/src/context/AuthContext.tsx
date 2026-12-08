@@ -29,8 +29,10 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 const authTransport = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '' })
+let lastReadyAt = 0
 
 async function waitForSignInService() {
+  if (Date.now() - lastReadyAt < 15_000) return
   // A sleeping Render instance can outlast an individual Vercel proxy request.
   // Retry the read-only probe so credentials are submitted only once.
   const deadline = Date.now() + 300_000
@@ -40,7 +42,10 @@ async function waitForSignInService() {
         timeout: Math.min(20_000, Math.max(1, deadline - Date.now())),
         params: { t: Date.now() },
       })
-      if (response.data?.status === 'UP') return
+      if (response.data?.status === 'UP') {
+        lastReadyAt = Date.now()
+        return
+      }
     } catch (error) {
       if (!axios.isAxiosError(error)) throw error
       const status = error.response?.status
@@ -137,11 +142,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const checkBackendStatus = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await authTransport.get('/actuator/health', { timeout: 2000 })
-      const isUp = res.status === 200
+      const res = await authTransport.get('/actuator/health/readiness', { timeout: 5000, params: { t: Date.now() } })
+      const isUp = res.data?.status === 'UP'
+      lastReadyAt = isUp ? Date.now() : 0
       setBackendOnline(isUp)
       return isUp
     } catch {
+      lastReadyAt = 0
       setBackendOnline(false)
       return false
     }
