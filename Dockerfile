@@ -12,6 +12,8 @@ WORKDIR /app
 COPY --from=build /build/target/sgdts-*.jar /app/sgdts.jar
 USER 10001:10001
 ENV SPRING_PROFILES_ACTIVE=prod
+# Leave room for native memory while compiling repository queries on the 512 MiB instance.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=55 -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Xss512k"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s \
     CMD curl --fail --silent --max-time 4 "http://127.0.0.1:${PORT:-8080}/actuator/health/liveness" || exit 1
