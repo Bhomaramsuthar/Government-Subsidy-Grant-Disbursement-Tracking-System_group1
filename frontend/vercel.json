@@ -6,6 +6,7 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://sgdts-backend.onrender.com/api/:path*" },
     { "source": "/actuator/health", "destination": "https://sgdts-backend.onrender.com/actuator/health" },
+    { "source": "/actuator/health/readiness", "destination": "https://sgdts-backend.onrender.com/actuator/health/readiness" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

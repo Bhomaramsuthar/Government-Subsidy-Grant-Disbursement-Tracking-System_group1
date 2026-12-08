@@ -85,6 +85,7 @@ export function SignInPage() {
           <Input label="Email" type="email" autoComplete="username" required maxLength={254}
             value={email} onChange={event => setEmail(event.target.value)} />
           <Input label="Password" name="password" type="password" autoComplete="current-password" required maxLength={72} />
+          {busy && <p role="status" className="text-sm text-slate-700">Connecting to your workspace. The first sign-in after inactivity can take a few minutes.</p>}
           {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
           <Button type="submit" isLoading={busy} disabled={busy} className="w-full">Sign in</Button>
         </form>

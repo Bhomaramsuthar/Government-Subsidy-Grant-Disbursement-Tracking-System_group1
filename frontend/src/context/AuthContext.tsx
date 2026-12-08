@@ -2,7 +2,6 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import type { BeneficiaryResponse } from '@/types/beneficiary'
 import { DEMO_BENEFICIARIES } from '@/lib/demoData'
 import axios from 'axios'
-import { apiClient } from '@/api/client'
 import { useQueryClient } from '@tanstack/react-query'
 
 export type UserRole = 'ADMIN' | 'OFFICER' | 'BENEFICIARY'
@@ -30,6 +29,29 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 const authTransport = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '' })
+
+async function waitForSignInService() {
+  // A sleeping Render instance can outlast an individual Vercel proxy request.
+  // Retry the read-only probe so credentials are submitted only once.
+  const deadline = Date.now() + 300_000
+  while (Date.now() < deadline) {
+    try {
+      const response = await authTransport.get('/actuator/health/readiness', {
+        timeout: Math.min(20_000, Math.max(1, deadline - Date.now())),
+        params: { t: Date.now() },
+      })
+      if (response.data?.status === 'UP') return
+    } catch (error) {
+      if (!axios.isAxiosError(error)) throw error
+      const status = error.response?.status
+      if (status && status < 500 && status !== 429) {
+        throw new Error('The sign-in service is unavailable. Please try again later.')
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000))
+  }
+  throw new Error('The server is taking longer than usual to start. Please try signing in again.')
+}
 
 const STORAGE_KEY_ROLE = 'sgdts_demo_role'
 const STORAGE_KEY_OFFICER = 'sgdts_demo_officer'
@@ -68,7 +90,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const authenticated = Boolean(sessionStorage.getItem(STORAGE_KEY_ACCESS_TOKEN) && sessionUser)
 
   const signIn = async (email: string, password: string, workspace?: UserRole, officerRole?: BackendRole) => {
-    const response = await apiClient.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 15000 })
+    await waitForSignInService()
+    const response = await authTransport.post<LoginResponse>('/api/v1/auth/login', { email, password }, { timeout: 45_000 })
+      .catch((error: unknown) => {
+        if (!axios.isAxiosError(error)) throw error
+        if (error.response?.data?.message) throw new Error(error.response.data.message)
+        throw new Error('The server did not complete sign-in. Please try again.')
+      })
     const { accessToken, user } = response.data.data
     const accountWorkspace = user.role === 'ADMINISTRATOR' || user.role === 'AUDITOR' ? 'ADMIN'
       : user.role === 'BENEFICIARY' ? 'BENEFICIARY' : 'OFFICER'
